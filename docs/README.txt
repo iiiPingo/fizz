@@ -4,9 +4,10 @@ https://github.com/iiiPingo/Fizz
 
 NEW IN 2.0.4
 ------------
-  - New "Show in screen shares" switch on the Overlay page, off by default. When off,
+  - New "Show in screen shares" switch on the Overlay page, on by default. Share your full
+    screen to show the overlay; sharing only a game window never includes it. Turn it off and
     Discord, OBS, screenshots and other captures don't see the overlay; you still do.
-    (Needs Windows 10 version 2004 or later. Sharing only a game window never includes it.)
+    (Hiding needs Windows 10 version 2004 or later.)
 
 NEW IN 2.0.3
 ------------

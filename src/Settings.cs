@@ -176,7 +176,8 @@ namespace Fizz
         [DataMember(Name = "WindowMaximized", Order = 39)] public bool WindowMaximized;
         /// <summary>2.0.2 turned session tracking on for everyone once; after that, the user's own choice stays.</summary>
         [DataMember(Name = "trackingdefault", Order = 40)] public bool TrackingDefaultApplied;
-        [DataMember(Name = "showincapture", Order = 42)] public bool ShowInCapture; // 2.0.4: let screen shares and recordings see the overlay (off: hidden from them)
+        [DataMember(Name = "showincapture", Order = 42)] public bool ShowInCapture = true; // let screen shares and recordings see the overlay (off: hidden from them). On by default (2.0.4)
+        [DataMember(Name = "capturedefault", Order = 43)] public bool CaptureDefaultApplied; // 2.0.4 re-release turned ShowInCapture on once
         [DataMember(Name = "minimaldefault", Order = 41)] public bool MinimalDefaultApplied; // 2.0.3: the new Minimal look was offered once
 
         [OnDeserializing]
@@ -191,7 +192,8 @@ namespace Fizz
             FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = true; AutoUpdateCheck = false;
             TrackingDefaultApplied = false;
             MinimalDefaultApplied = false;
-            ShowInCapture = false;
+            ShowInCapture = true;
+            CaptureDefaultApplied = false;
             UiZoom = 100; WindowX = WindowY = WindowW = WindowH = 0; WindowMaximized = false;
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
@@ -321,6 +323,7 @@ namespace Fizz
         /// <summary>Makes any loaded settings safe to use: fills gaps, drops junk, clamps ranges.</summary>
         public void Repair()
         {
+            if (!CaptureDefaultApplied) { ShowInCapture = true; CaptureDefaultApplied = true; } // once: on by default (2.0.4 re-release)
             if (!TrackingDefaultApplied) { SessionTracking = true; TrackingDefaultApplied = true; } // once: on by default from 2.0.2
             if (Presets == null) Presets = new List<Preset>();
             if (Thresholds == null) Thresholds = new List<ThresholdSetting>();

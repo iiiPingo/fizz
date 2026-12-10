@@ -1168,7 +1168,7 @@ namespace Fizz
             int b;
             graphCheck = ToggleRow(disp, y, "Frametime graph", "A small frametime line under the stats. Spikes mean stutter.", (s, e) => { S.FrametimeGraph = graphCheck.Checked; Changed(); }, out b);
             tempWarnCheck = ToggleRow(disp, b, "Temperature warnings", "CPU turns amber at 85°C, red at 95°C. GPU at 80°C and 90°C.", (s, e) => { S.TempWarnings = tempWarnCheck.Checked; Changed(); }, out b);
-            captureCheck = ToggleRow(disp, b, "Show in screen shares", "Off: Discord, OBS and screenshots don't see the overlay, only you do.", (s, e) => { S.ShowInCapture = captureCheck.Checked; Changed(); }, out b);
+            captureCheck = ToggleRow(disp, b, "Show in screen shares", "Share your full screen to show it. Off: only you see the overlay.", (s, e) => { S.ShowInCapture = captureCheck.Checked; Changed(); }, out b);
             Finish(disp, b);
 
             Flow(p, PageTop, new Control[] { place }, new Control[] { styleCard, disp });

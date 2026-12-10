@@ -311,13 +311,14 @@ namespace Fizz.Tests
 
         static void CaptureSetting(string root)
         {
-            Ok(!FizzSettings.CreateDefault().ShowInCapture, "the overlay is hidden from screen shares by default");
+            Ok(FizzSettings.CreateDefault().ShowInCapture, "the overlay shows in screen shares by default");
             string path = Path.Combine(root, "capture.json");
-            File.WriteAllText(path, "{\"UiTheme\":\"Dark\"}");
-            Ok(!FizzSettings.Load(path).ShowInCapture, "older settings files keep it hidden");
-            var s = FizzSettings.CreateDefault(); s.ShowInCapture = true;
-            Ok(s.Save(path) && File.ReadAllText(path).Replace(" ", "").Contains("\"showincapture\":true"), "stored as showincapture");
-            Ok(FizzSettings.Load(path).ShowInCapture, "turning it on sticks");
+            File.WriteAllText(path, "{\"showincapture\":false}");
+            var s = FizzSettings.Load(path);
+            Ok(s.ShowInCapture && s.CaptureDefaultApplied, "a 2.0.4 file with it off is switched on once");
+            s.ShowInCapture = false;
+            Ok(s.Save(path) && File.ReadAllText(path).Replace(" ", "").Contains("\"showincapture\":false"), "stored as showincapture");
+            Ok(!FizzSettings.Load(path).ShowInCapture, "after that, turning it off sticks");
         }
     }
 }
