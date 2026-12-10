@@ -64,10 +64,11 @@ namespace Fizz
             AllowDrop = true;
         }
 
+        /// <summary>The on/off switch at the start of a checkable row.</summary>
         Rectangle CheckRect(Rectangle b)
         {
-            int s = (int)(b.Height * 0.5);
-            return new Rectangle(b.X + s / 2 + 2, b.Y + (b.Height - s) / 2, s, s);
+            int h = (int)(b.Height * 0.46), w = (int)(h * 1.8);
+            return new Rectangle(b.X + 8, b.Y + (b.Height - h) / 2, w, h);
         }
 
         protected override void OnDrawItem(DrawItemEventArgs e)
@@ -82,13 +83,15 @@ namespace Fizz
             int x = e.Bounds.X + 8;
             if (Checkable)
             {
+                // a small toggle switch per row (same look as the other switches)
                 var cr = CheckRect(e.Bounds);
                 bool on = IsChecked != null && IsChecked(item);
-                Ui.Fill(g, cr, on ? Theme.Accent : Theme.Card, cr.Width * 0.3f);
-                if (!on) Ui.Stroke(g, cr, Theme.Dim, cr.Width * 0.3f, 1.2f);
-                if (on)
-                    using (var p = new Pen(Color.White, Math.Max(1.6f, cr.Width / 7f)))
-                        g.DrawLines(p, new[] { new PointF(cr.X + cr.Width * .22f, cr.Y + cr.Height * .52f), new PointF(cr.X + cr.Width * .43f, cr.Y + cr.Height * .73f), new PointF(cr.X + cr.Width * .8f, cr.Y + cr.Height * .3f) });
+                float rad = cr.Height / 2f;
+                Ui.Fill(g, cr, on ? Theme.Accent : Theme.Card, rad);
+                if (!on) Ui.Stroke(g, cr, Theme.Dim, rad, 1.2f);
+                float knob = cr.Height - 4;
+                using (var b = new SolidBrush(on ? Color.White : Theme.Sub))
+                    g.FillEllipse(b, on ? cr.Right - knob - 2 : cr.X + 2, cr.Y + 2, knob, knob);
                 x = cr.Right + 10;
             }
             string text = TextOf != null ? TextOf(item) : item.ToString();
@@ -180,8 +183,11 @@ namespace Fizz
         DarkCombo layoutBox;
         Slider fontBar, opacityBar;
         Label fontVal, opacityVal, lookFor;
-        CheckBox bgCheck;
+        CheckBox bgCheck, frostedCheck;
         SwatchRow accentRow;
+        OverlayPreviewCard preview;
+        Label offsetHint;
+        LinkLabel resetOffset;
         DarkCombo cornerBox, modeBox, rateBox, screenBox, windowedBox;
         DarkNum marginBox;
         // games page
@@ -444,7 +450,12 @@ namespace Fizz
             }
         }
 
-        void Changed() { if (!loading) app.SettingsChanged(true); }
+        void Changed()
+        {
+            if (loading) return;
+            app.SettingsChanged(true);
+            if (preview != null) preview.Changed();
+        }
 
         Preset EditingPreset { get { return S.FindPreset(presetBox != null ? presetBox.SelectedItem as string : null) ?? S.Active; } }
 
@@ -465,7 +476,7 @@ namespace Fizz
             var dl = Btn("Delete", S96(402), S96(53), S96(64)); dl.Click += (s, e) => DeletePreset(); p.Controls.Add(dl);
             Lbl(p, "Ctrl+Alt+P cycles", S96(476), S96(58), Theme.Dim);
 
-            Lbl(p, "Tick what to show. Drag to reorder.", S96(24), S96(94), Theme.Dim);
+            Lbl(p, "Switch on what to show. Drag a row or use the arrows to reorder.", S96(24), S96(94), Theme.Dim);
             statList = MakeList(p, new Rectangle(S96(24), S96(116), S96(290), S96(340)));
             statList.Checkable = true; statList.Reorderable = true;
             statList.TextOf = o => Stats.Get(ItemStat((StatItem)o)).Name;
@@ -482,6 +493,15 @@ namespace Fizz
             statList.SelectedIndexChanged += (s, e) => LoadStatDetails();
             var up = Btn("", S96(24), S96(462), S96(40)); ((RoundButton)up).Glyph = Theme.GUp; up.Click += (s, e) => statList.MoveItem(statList.SelectedIndex, statList.SelectedIndex - 1); p.Controls.Add(up);
             var dn = Btn("", S96(70), S96(462), S96(40)); ((RoundButton)dn).Glyph = Theme.GDown; dn.Click += (s, e) => statList.MoveItem(statList.SelectedIndex, statList.SelectedIndex + 1); p.Controls.Add(dn);
+            var reset = Btn("Reset order", S96(116), S96(462), S96(110));
+            reset.Click += (s, e) =>
+            {
+                var pr = EditingPreset;
+                MetricOrder.ResetOrder(pr.Items);
+                LoadPresetIntoUi();
+                Changed();
+            };
+            p.Controls.Add(reset);
 
             int x = S96(336);
             statTitle = Lbl(p, "", x, S96(116), Theme.Text, Theme.UiSemi(10.5f));
@@ -673,51 +693,67 @@ namespace Fizz
         {
             var p = Page("Overlay");
             lookFor = Lbl(p, "", S96(24), S96(52), Theme.Dim);
-            int x = S96(24), x2 = S96(160), y = S96(84);
+            int x = S96(24), x2 = S96(140), y = S96(84), sw = S96(190);
+            int xr = S96(432), wr = S96(212);
             Lbl(p, "Layout", x, y + 4);
-            layoutBox = Combo(p, x2, y, S96(160), (s, e) => { EditingPreset.Layout = layoutBox.SelectedIndex == 1 ? "Vertical" : "Horizontal"; Changed(); });
+            layoutBox = Combo(p, x2, y, S96(150), (s, e) => { EditingPreset.Layout = layoutBox.SelectedIndex == 1 ? "Vertical" : "Horizontal"; Changed(); });
             layoutBox.Items.AddRange(new object[] { "Horizontal", "Vertical" });
-            Lbl(p, "Ctrl+Alt+L switches", x2 + S96(210), y + 4, Theme.Dim);
+            Lbl(p, HotkeySpec.IsUnassigned(S.HotkeyLayout) ? "" : S.HotkeyLayout + " switches", x2 + S96(160), y + 4, Theme.Dim);
 
             y += S96(40);
             Lbl(p, "Font size", x, y + 6);
-            fontBar = new Slider { Minimum = 14, Maximum = 44, Bounds = new Rectangle(x2, y, S96(260), S96(30)), BackColor = Theme.Bg };
+            fontBar = new Slider { Minimum = 14, Maximum = 44, Bounds = new Rectangle(x2, y, sw, S96(30)), BackColor = Theme.Bg };
             fontBar.ValueChanged += (s, e) => { fontVal.Text = (fontBar.Value / 2f).ToString("0.#") + " pt"; if (!loading) { EditingPreset.FontSize = fontBar.Value / 2f; Changed(); } };
             p.Controls.Add(fontBar);
-            fontVal = Lbl(p, "", x2 + S96(270), y + 6, Theme.Text);
+            fontVal = Lbl(p, "", x2 + sw + S96(8), y + 6, Theme.Text);
 
             y += S96(40);
             Lbl(p, "Opacity", x, y + 6);
-            opacityBar = new Slider { Minimum = 20, Maximum = 100, Bounds = new Rectangle(x2, y, S96(260), S96(30)), BackColor = Theme.Bg };
+            opacityBar = new Slider { Minimum = 20, Maximum = 100, Bounds = new Rectangle(x2, y, sw, S96(30)), BackColor = Theme.Bg };
             opacityBar.ValueChanged += (s, e) => { opacityVal.Text = opacityBar.Value + "%"; if (!loading) { EditingPreset.Opacity = opacityBar.Value; Changed(); } };
             p.Controls.Add(opacityBar);
-            opacityVal = Lbl(p, "", x2 + S96(270), y + 6, Theme.Text);
+            opacityVal = Lbl(p, "", x2 + sw + S96(8), y + 6, Theme.Text);
 
-            y += S96(42);
+            y += S96(40);
             bgCheck = Chk(p, "Dark background behind the stats", x2, y, (s, e) => { EditingPreset.Background = bgCheck.Checked; Changed(); });
+            y += S96(28);
+            frostedCheck = Chk(p, "Frosted pill backdrop", x2, y, (s, e) => { S.Frosted = frostedCheck.Checked; Changed(); });
 
             y += S96(36);
-            Lbl(p, "Accent color", x, y + 5);
-            accentRow = new SwatchRow { Location = new Point(x2 - S96(6), y - S96(6)), Height = S96(36), BackColor = Theme.Bg };
+            Lbl(p, "Accent", x, y + 5);
+            accentRow = new SwatchRow { Location = new Point(x2 - S96(4), y - S96(2)), Height = S96(24), BackColor = Theme.Bg };
             accentRow.Width = accentRow.PreferredWidth;
             accentRow.Picked += (s, e) => { EditingPreset.Accent = Theme.Hex(accentRow.Value); Changed(); };
             p.Controls.Add(accentRow);
 
-            y += S96(52);
+            // right: live preview + Move overlay
+            preview = new OverlayPreviewCard(scale => app.RenderPreview(EditingPreset, scale), k) { Bounds = new Rectangle(xr, S96(52), wr, S96(232)), BackColor = Theme.Bg };
+            p.Controls.Add(preview);
+            var move = new RoundButton { Text = "Move overlay", Primary = true, Font = Font, Bounds = new Rectangle(xr, S96(292), wr, S96(34)) };
+            move.Click += (s, e) => app.StartMoveOverlay();
+            p.Controls.Add(move);
+            offsetHint = Lbl(p, "", xr, S96(334), Theme.Dim);
+            offsetHint.AutoSize = false; offsetHint.Size = new Size(wr, S96(36));
+            resetOffset = new LinkLabel { Text = "Snap back to the corner", AutoSize = true, Location = new Point(xr, S96(372)), LinkColor = Theme.AccentText, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, BackColor = Color.Transparent };
+            resetOffset.Click += (s, e) => { S.OffsetX = S.OffsetY = 0; Changed(); RefreshPlacement(); };
+            p.Controls.Add(resetOffset);
+
+            y += S96(44);
             Lbl(p, "These apply to all presets:", x, y, Theme.Dim);
-            y += S96(28);
+            y += S96(26);
             Lbl(p, "Show overlay", x, y + 4);
             modeBox = Combo(p, x2, y, S96(220), (s, e) => { S.Mode = modeBox.SelectedIndex == 1 ? "Always" : "Auto"; Changed(); });
             modeBox.Items.AddRange(new object[] { "Only when a game is in front", "Always" });
             y += S96(36);
             Lbl(p, "Position", x, y + 4);
-            cornerBox = Combo(p, x2, y, S96(140), (s, e) => { S.Corner = new[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight" }[cornerBox.SelectedIndex]; Changed(); });
+            cornerBox = Combo(p, x2, y, S96(130), (s, e) => { S.Corner = new[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight" }[cornerBox.SelectedIndex]; S.OffsetX = S.OffsetY = 0; Changed(); RefreshPlacement(); });
             cornerBox.Items.AddRange(new object[] { "Top left", "Top right", "Bottom left", "Bottom right" });
-            Lbl(p, "Margin", x2 + S96(156), y + 4);
-            marginBox = Num(p, x2 + S96(208), y, 0, 200, 2, 0, (s, e) => { S.Margin = (int)marginBox.Value; Changed(); });
+            Lbl(p, "Margin", x2 + S96(140), y + 4);
+            marginBox = Num(p, x2 + S96(192), y, 0, 200, 2, 0, (s, e) => { S.Margin = (int)marginBox.Value; Changed(); });
+            marginBox.Width = S96(84);
             y += S96(36);
             Lbl(p, "Update rate", x, y + 4);
-            rateBox = Combo(p, x2, y, S96(140), (s, e) => { S.SampleMs = new[] { 250, 333, 500, 1000 }[rateBox.SelectedIndex]; Changed(); });
+            rateBox = Combo(p, x2, y, S96(150), (s, e) => { S.SampleMs = new[] { 250, 333, 500, 1000 }[rateBox.SelectedIndex]; Changed(); });
             rateBox.Items.AddRange(new object[] { "4x per second", "3x per second", "2x per second", "1x per second" });
             y += S96(36);
             Lbl(p, "Screen", x, y + 4);
@@ -727,6 +763,17 @@ namespace Fizz
             Lbl(p, "Windowed games", x, y + 4);
             windowedBox = Combo(p, x2, y, S96(260), (s, e) => { S.PinInWindow = windowedBox.SelectedIndex == 0; Changed(); });
             windowedBox.Items.AddRange(new object[] { "Inside the game window", "Corner of the screen" });
+        }
+
+        /// <summary>Preview placement + the "moved from the corner" hint.</summary>
+        void RefreshPlacement()
+        {
+            if (preview == null) return;
+            preview.Corner = S.Corner; preview.MarginPx = S.Margin; preview.OffsetX = S.OffsetX; preview.OffsetY = S.OffsetY;
+            preview.Changed();
+            bool moved = S.OffsetX != 0 || S.OffsetY != 0;
+            offsetHint.Text = moved ? OverlayPlacement.Hint(S.Corner, S.OffsetX, S.OffsetY) : "Drag it anywhere on the screen. It stays click-through in games.";
+            resetOffset.Visible = moved;
         }
 
         // ================= Games =================
@@ -1057,10 +1104,12 @@ namespace Fizz
                 summaryCheck.Checked = S.SessionSummary;
                 csvCheck.Checked = S.CsvLog;
                 smoothUi.Checked = S.SmoothUi;
+                frostedCheck.Checked = S.Frosted;
             }
             finally { loading = false; }
             LoadPresetIntoUi();
             LoadGames();
+            RefreshPlacement();
             UpdateStatus();
         }
 

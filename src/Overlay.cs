@@ -29,6 +29,8 @@ namespace Fizz
         public Color Accent;
         public string Corner;
         public int Margin;
+        public int OffsetX, OffsetY;   // drag-to-place nudge from the corner, 96-dpi px
+        public bool Frosted;           // frosted pill backdrop instead of the plain dark one
 
         public OverlayGroup NextGroup()
         {
@@ -41,7 +43,8 @@ namespace Fizz
         public bool SameAs(OverlayContent o)
         {
             if (o == null || o.GroupCount != GroupCount || o.Vertical != Vertical || o.Background != Background || o.FontPt != FontPt ||
-                o.Opacity != Opacity || o.Accent != Accent || o.Corner != Corner || o.Margin != Margin) return false;
+                o.Opacity != Opacity || o.Accent != Accent || o.Corner != Corner || o.Margin != Margin ||
+                o.OffsetX != OffsetX || o.OffsetY != OffsetY || o.Frosted != Frosted) return false;
             for (int i = 0; i < GroupCount; i++)
             {
                 OverlayGroup a = Groups[i], b = o.Groups[i];
@@ -63,6 +66,7 @@ namespace Fizz
                 g.Texts.AddRange(s.Texts); g.Templates.AddRange(s.Templates); g.Tones.AddRange(s.Tones);
             }
             Vertical = o.Vertical; Background = o.Background; FontPt = o.FontPt; Opacity = o.Opacity; Accent = o.Accent; Corner = o.Corner; Margin = o.Margin;
+            OffsetX = o.OffsetX; OffsetY = o.OffsetY; Frosted = o.Frosted;
         }
     }
 
@@ -233,7 +237,7 @@ namespace Fizz
         public bool MoveToAnchor(Native.RECT anchor)
         {
             if (!visible || !hasLast) return false;
-            var r = PlacedRect(last.Corner, last.Margin, anchor, lastSize, lastDpi > 0 ? lastDpi / 96f : 1f);
+            var r = PlacedRect(last.Corner, last.Margin, last.OffsetX, last.OffsetY, anchor, lastSize, lastDpi > 0 ? lastDpi / 96f : 1f);
             if (!Native.SetWindowPos(Handle, IntPtr.Zero, r.Left, r.Top, 0, 0,
                 Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER | Native.SWP_NOSENDCHANGING)) return false;
             lastAnchor = anchor;
@@ -416,7 +420,16 @@ namespace Fizz
                 }
                 using (var path = RoundRect(new RectangleF(0.5f, 0.5f, iw - 1, ih - 1), radius))
                 {
-                    g.FillPath(bgBrush, path);
+                    if (c.Frosted)
+                    {
+                        // frosted pill: a lighter milky glass with a soft top sheen and a bright inner rim
+                        using (var frost = new LinearGradientBrush(new RectangleF(0, 0, iw, ih), Color.FromArgb(178, 58, 60, 70), Color.FromArgb(196, 30, 31, 38), LinearGradientMode.Vertical))
+                            g.FillPath(frost, path);
+                        using (var rim = new Pen(Color.FromArgb(70, 255, 255, 255), Math.Max(1f, scale)))
+                        using (var inner = RoundRect(new RectangleF(1.5f * scale, 1.5f * scale, iw - 3 * scale, ih - 3 * scale), Math.Max(1f, radius - 1.5f * scale)))
+                            g.DrawPath(rim, inner);
+                    }
+                    else g.FillPath(bgBrush, path);
                     g.DrawPath(edgePen, path);
                 }
             }
@@ -493,8 +506,18 @@ namespace Fizz
 
         static Point Place(OverlayContent c, Native.RECT anchor, Size size, float scale)
         {
-            var r = PlacedRect(c.Corner, c.Margin, anchor, size, scale);
+            var r = PlacedRect(c.Corner, c.Margin, c.OffsetX, c.OffsetY, anchor, size, scale);
             return new Point(r.Left, r.Top);
+        }
+
+        /// <summary>
+        /// Corner placement plus the drag-to-place offset (kept inside <paramref name="anchor"/>). With no offset this is
+        /// exactly <see cref="PlacedRect(string, int, Native.RECT, Size, float)"/>, the 1.x placement.
+        /// </summary>
+        public static Native.RECT PlacedRect(string corner, int margin, int offsetX, int offsetY, Native.RECT anchor, Size size, float scale)
+        {
+            if (offsetX == 0 && offsetY == 0) return PlacedRect(corner, margin, anchor, size, scale);
+            return OverlayPlacement.Place(corner, margin, offsetX, offsetY, anchor, size, scale);
         }
 
         /// <summary>Where an overlay of <paramref name="size"/> sits inside <paramref name="anchor"/> (screen pixels).</summary>
@@ -515,7 +538,42 @@ namespace Fizz
         public Native.RECT BoundsPinnedTo(Native.RECT gameArea, string corner, int margin)
         {
             if (lastSize.Width <= 0 || lastSize.Height <= 0) return gameArea;
-            return PlacedRect(corner, margin, gameArea, lastSize, lastDpi > 0 ? lastDpi / 96f : 1f);
+            return PlacedRect(corner, margin, last.OffsetX, last.OffsetY, gameArea, lastSize, lastDpi > 0 ? lastDpi / 96f : 1f);
+        }
+
+        /// <summary>
+        /// Draws <paramref name="c"/> with the real overlay renderer into a new bitmap the caller owns (Settings preview and
+        /// the Move overlay window). Use a separate OverlayWindow instance that is never shown for this.
+        /// </summary>
+        public Bitmap RenderPreview(OverlayContent c, float scale)
+        {
+            EnsureFonts(c.FontPt * scale);
+            var size = Draw(c, scale);
+            var bmp = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+            using (var bg = Graphics.FromImage(bmp))
+            {
+                bg.CompositingMode = CompositingMode.SourceCopy;
+                bg.DrawImage(surface, new Rectangle(0, 0, size.Width, size.Height), 0, 0, size.Width, size.Height, GraphicsUnit.Pixel);
+            }
+            // the window version uses its own opacity setting when it's pushed to the screen: match it
+            if (c.Opacity < 100) ApplyOpacity(bmp, c.Opacity);
+            hasLast = false; // the next real Render must redraw
+            return bmp;
+        }
+
+        static void ApplyOpacity(Bitmap bmp, int pct)
+        {
+            var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            var data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            try
+            {
+                int n = data.Stride * data.Height;
+                var buf = new byte[n];
+                System.Runtime.InteropServices.Marshal.Copy(data.Scan0, buf, 0, n);
+                for (int i = 3; i < n; i += 4) buf[i] = (byte)(buf[i] * pct / 100);
+                System.Runtime.InteropServices.Marshal.Copy(buf, 0, data.Scan0, n);
+            }
+            finally { bmp.UnlockBits(data); }
         }
 
         void Push(Point pos, Size size, int opacityPct)

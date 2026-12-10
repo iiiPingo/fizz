@@ -66,6 +66,34 @@ namespace Fizz
         public bool IsAuto { get { return string.IsNullOrEmpty(Identifier); } }
     }
 
+    /// <summary>Metric order helpers (the order lives in each preset's Items list in settings.json).</summary>
+    internal static class MetricOrder
+    {
+        /// <summary>Back to the 1.3.0 default order (the order of <see cref="Stats.All"/>), keeping what's on or off.</summary>
+        public static void ResetOrder(List<StatItem> items)
+        {
+            if (items == null) return;
+            items.Sort((a, b) => Index(a).CompareTo(Index(b)));
+        }
+
+        /// <summary>Moves one metric up (-1) or down (+1). Returns the new index, or -1 when it can't move.</summary>
+        public static int Move(List<StatItem> items, int index, int delta)
+        {
+            int to = index + delta;
+            if (items == null || index < 0 || index >= items.Count || to < 0 || to >= items.Count || delta == 0) return -1;
+            var it = items[index];
+            items.RemoveAt(index);
+            items.Insert(to, it);
+            return to;
+        }
+
+        static int Index(StatItem it)
+        {
+            Stat s;
+            return it != null && Stats.TryParse(it.Id, out s) ? (int)s : int.MaxValue;
+        }
+    }
+
     [DataContract]
     internal sealed class FizzSettings
     {
@@ -96,6 +124,9 @@ namespace Fizz
         [DataMember(Name = "smoothui", Order = 23)] public bool SmoothUi = true;            // animations in the settings window (also follows Windows' own animation setting)
         [DataMember(Name = "SidebarCollapsed", Order = 24)] public bool SidebarCollapsed;   // settings window side menu shows icons only
         [DataMember(Name = "AppAccent", Order = 25)] public string AppAccent = "#FF5C9E";  // settings window + tray accent (Fizz Pink)
+        [DataMember(Name = "OffsetX", Order = 26)] public int OffsetX;                      // drag-to-place: nudge from the corner (96-dpi px)
+        [DataMember(Name = "OffsetY", Order = 27)] public int OffsetY;
+        [DataMember(Name = "frosted", Order = 28)] public bool Frosted;                     // frosted pill backdrop behind the stats
 
         [OnDeserializing]
         void OnDeserializing(StreamingContext c) { ApplyFieldDefaults(); }
@@ -105,7 +136,7 @@ namespace Fizz
             // DataContractSerializer skips constructors; reset field initializers for members missing from older files.
             Version = 1; Mode = "Auto"; Corner = "TopLeft"; Margin = 12; ActivePreset = "Full";
             UiTheme = "Dark";
-            SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E";
+            SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E"; OffsetX = OffsetY = 0; Frosted = false;
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
             StartWithWindows = true; SampleMs = 500; HotkeyToggle = "Ctrl+Alt+F"; HotkeyLayout = "Ctrl+Alt+L"; HotkeyPreset = "Ctrl+Alt+P";
@@ -253,6 +284,8 @@ namespace Fizz
             if (Screen != "Main") Screen = "Active";
             if (Corner != "TopRight" && Corner != "BottomLeft" && Corner != "BottomRight") Corner = "TopLeft";
             Margin = Math.Max(0, Math.Min(200, Margin));
+            OffsetX = Math.Max(-8000, Math.Min(8000, OffsetX));
+            OffsetY = Math.Max(-8000, Math.Min(8000, OffsetY));
             SampleMs = SampleMs <= 290 ? 250 : SampleMs <= 415 ? 333 : SampleMs <= 750 ? 500 : 1000; // 4x, 3x, 2x, 1x per second
             if (string.IsNullOrWhiteSpace(HotkeyToggle)) HotkeyToggle = "Ctrl+Alt+F";
             if (string.IsNullOrWhiteSpace(HotkeyLayout)) HotkeyLayout = "Ctrl+Alt+L";

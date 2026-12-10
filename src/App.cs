@@ -517,7 +517,7 @@ namespace Fizz
             currentRule = gameShown ? Settings.FindGame(gameExe) : (Settings.AlwaysShow ? fgRule : null);
             bool hiddenByRule = currentRule != null && currentRule.Hide;
             bool excludedInFront = !gameShown && Settings.IsNotGame(fg.Exe);
-            bool show = !userHidden && (preview || (!hiddenByRule && !exclusive && !excludedInFront && (Settings.AlwaysShow || gameShown)));
+            bool show = !userHidden && !placing && (preview || (!hiddenByRule && !exclusive && !excludedInFront && (Settings.AlwaysShow || gameShown)));
             Preset preset = EffectivePreset(preview ? null : currentRule);
 
             // FPS target: the current game, or (always-on mode) whatever is in front and drawing frames
@@ -681,21 +681,30 @@ namespace Fizz
             return n;
         }
 
-        void BuildContent(Preset p, long now)
-        {
-            content.GroupCount = 0;
-            content.Vertical = p.Vertical;
-            content.Background = p.Background;
-            content.FontPt = p.FontSize;
-            content.Opacity = p.Opacity;
-            Color accent;
-            content.Accent = FizzSettings.TryColor(p.Accent, out accent) ? accent : Theme.DefaultAccent;
-            content.Corner = Settings.Corner;
-            content.Margin = Settings.Margin;
+        void BuildContent(Preset p, long now) { BuildContent(content, p, ui, now, true); }
 
-            if (now < presetFlashUntil)
+        /// <summary>
+        /// Turns a preset + values into what the overlay draws. <paramref name="cached"/> = the live overlay (allocation-free
+        /// string caches); false = a one-off (Settings preview, Move overlay).
+        /// </summary>
+        void BuildContent(OverlayContent target, Preset p, Snapshot snap, long now, bool cached)
+        {
+            target.GroupCount = 0;
+            target.Vertical = p.Vertical;
+            target.Background = p.Background;
+            target.FontPt = p.FontSize;
+            target.Opacity = p.Opacity;
+            Color accent;
+            target.Accent = FizzSettings.TryColor(p.Accent, out accent) ? accent : Theme.DefaultAccent;
+            target.Corner = Settings.Corner;
+            target.Margin = Settings.Margin;
+            target.OffsetX = Settings.OffsetX;
+            target.OffsetY = Settings.OffsetY;
+            target.Frosted = Settings.Frosted;
+
+            if (cached && now < presetFlashUntil)
             {
-                var g = content.NextGroup();
+                var g = target.NextGroup();
                 g.Label = "PRESET"; g.Texts.Add(p.Name); g.Templates.Add(""); g.Tones.Add(Tone.Normal);
             }
 
@@ -710,22 +719,98 @@ namespace Fizz
                 string label = it.Label ? def.Label : "";
                 if (cur == null || label.Length == 0 || !string.Equals(label, curLabel))
                 {
-                    cur = content.NextGroup();
+                    cur = target.NextGroup();
                     cur.Label = label;
                     curLabel = label;
                 }
                 int k = (int)id;
-                long key = Stats.ValueKey(id, ui, it.Unit);
-                if (key != valueKeys[k] || valueTexts[k] == null || id == Stat.Game) { valueTexts[k] = Stats.Format(id, ui, it.Unit); valueKeys[k] = key; }
-                cur.Texts.Add(valueTexts[k]);
+                string text;
+                if (cached)
+                {
+                    long key = Stats.ValueKey(id, snap, it.Unit);
+                    if (key != valueKeys[k] || valueTexts[k] == null || id == Stat.Game) { valueTexts[k] = Stats.Format(id, snap, it.Unit); valueKeys[k] = key; }
+                    text = valueTexts[k];
+                }
+                else text = Stats.Format(id, snap, it.Unit);
+                cur.Texts.Add(text);
                 cur.Templates.Add(templates[k, it.Unit ? 1 : 0]);
-                cur.Tones.Add(Stats.ToneFor(id, ui, Settings.Threshold(id)));
+                cur.Tones.Add(Stats.ToneFor(id, snap, Settings.Threshold(id)));
             }
-            if (content.GroupCount == 0)
+            if (target.GroupCount == 0)
             {
-                var g = content.NextGroup();
+                var g = target.NextGroup();
                 g.Label = "FIZZ"; g.Texts.Add("no stats on"); g.Templates.Add(""); g.Tones.Add(Tone.Dim);
             }
+        }
+
+        // ================= live preview + Move overlay =================
+
+        OverlayWindow previewRenderer; // never shown: draws previews with the real overlay renderer
+        readonly OverlayContent previewContent = new OverlayContent();
+        OverlayDragForm placer;
+        bool placing;                  // the Move overlay window is open: the real overlay steps aside
+
+        /// <summary>Example numbers for the preview when nothing is being measured right now.</summary>
+        static Snapshot DemoSnapshot()
+        {
+            return new Snapshot
+            {
+                Fps = 144, Low1 = 118, FrameTime = 6.9f, PresentMode = PresentModes.IndependentFlip,
+                GpuTemp = 64, GpuLoad = 87, GpuClock = 2610, GpuPower = 212, VramUsedMb = 6.2f * 1024, VramTotalMb = 12 * 1024,
+                CpuTemp = 71, CpuLoad = 38, CoreMax = 74, CpuClockMhz = 5100, CpuPower = 88, RamUsedMb = 14.3f * 1024, RamTotalMb = 32 * 1024,
+                Disk = 3, NetDownBps = 220 * 1024, NetUpBps = 40 * 1024, Game = "Preview"
+            };
+        }
+
+        /// <summary>The overlay exactly as Fizz would draw it now for <paramref name="preset"/>, at <paramref name="scale"/>. Caller disposes.</summary>
+        public Bitmap RenderPreview(Preset preset, float scale)
+        {
+            if (previewRenderer == null) previewRenderer = new OverlayWindow();
+            var snap = new Snapshot();
+            lock (snapGate) snap.CopyFrom(sampled);
+            if (float.IsNaN(snap.Fps) && float.IsNaN(snap.GpuTemp) && float.IsNaN(snap.CpuTemp)) snap = DemoSnapshot();
+            BuildContent(previewContent, preset ?? Settings.Active, snap, Stopwatch.GetTimestamp(), false);
+            return previewRenderer.RenderPreview(previewContent, scale);
+        }
+
+        /// <summary>
+        /// "Move overlay": a temporary draggable copy of the overlay on its screen. Done / Enter saves the corner and offset;
+        /// the real overlay never stops being click-through (it's a different window).
+        /// </summary>
+        public void StartMoveOverlay()
+        {
+            if (placer != null && !placer.IsDisposed) { placer.Activate(); return; }
+            IntPtr mon;
+            Native.RECT area;
+            if (gamePid != 0 && gameHwnd != IntPtr.Zero && Native.IsWindow(gameHwnd))
+            {
+                mon = Native.MonitorFromWindow(gameHwnd, Native.MONITOR_DEFAULTTONEAREST);
+                area = GameAnchor(gameHwnd);
+            }
+            else
+            {
+                mon = Settings.MainScreenOnly || settingsForm == null || settingsForm.IsDisposed ? PrimaryMonitor()
+                    : Native.MonitorFromWindow(settingsForm.Handle, Native.MONITOR_DEFAULTTONEAREST);
+                var mi = new Native.MONITORINFO { cbSize = 40 };
+                Native.GetMonitorInfo(mon, ref mi);
+                area = mi.rcMonitor;
+            }
+            uint dpiX = 96, dpiY;
+            try { if (Native.GetDpiForMonitor(mon, 0, out dpiX, out dpiY) != 0) dpiX = 96; } catch { dpiX = 96; }
+            float scale = dpiX / 96f;
+            using (var bmp = RenderPreview(EffectivePreset(currentRule), scale))
+                placer = new OverlayDragForm(bmp, area, Settings.Corner, Settings.Margin, Settings.OffsetX, Settings.OffsetY, scale);
+            placing = true;
+            overlay.HideOverlay();
+            placer.Saved += (corner, ox, oy) =>
+            {
+                Settings.Corner = corner; Settings.OffsetX = ox; Settings.OffsetY = oy;
+                Log.Info("Overlay moved: " + corner + " offset " + ox + "," + oy);
+                SettingsChanged();
+            };
+            placer.FormClosed += (s, e) => { placing = false; placer = null; Safe("tick", Tick); };
+            placer.Show();
+            placer.Activate();
         }
 
         // ================= game sessions =================
@@ -904,8 +989,12 @@ namespace Fizz
             foreach (var c in new[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight" })
             {
                 string corner = c;
-                pos.DropDownItems.Add(Check(CornerName(c), Settings.Corner == c, () => { Settings.Corner = corner; SettingsChanged(); }));
+                pos.DropDownItems.Add(Check(CornerName(c), Settings.Corner == c, () => { Settings.Corner = corner; Settings.OffsetX = Settings.OffsetY = 0; SettingsChanged(); }));
             }
+            pos.DropDownItems.Add(new ToolStripSeparator());
+            pos.DropDownItems.Add(Item("Move overlay…", StartMoveOverlay));
+            if (Settings.OffsetX != 0 || Settings.OffsetY != 0)
+                pos.DropDownItems.Add(Item("Snap back to the corner", () => { Settings.OffsetX = Settings.OffsetY = 0; SettingsChanged(); }));
             pos.DropDownItems.Add(new ToolStripSeparator());
             pos.DropDownItems.Add(Check("Main screen when not in a game", Settings.MainScreenOnly, () => { Settings.Screen = Settings.MainScreenOnly ? "Active" : "Main"; SettingsChanged(); }));
             pos.DropDownItems.Add(Check("Inside windowed games", Settings.PinInWindow, () => { Settings.PinInWindow = !Settings.PinInWindow; SettingsChanged(); }));
@@ -1064,6 +1153,8 @@ namespace Fizz
                 hub.Dispose();
                 tray.Dispose();
                 overlay.Dispose();
+                if (placer != null && !placer.IsDisposed) placer.Close();
+                if (previewRenderer != null) previewRenderer.Dispose();
                 if (hbView != null) hbView.Dispose();
                 if (hbFile != null) hbFile.Dispose();
                 Log.Info("Fizz exited (code " + ExitCode + ")");
