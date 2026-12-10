@@ -225,7 +225,7 @@ namespace Fizz.Tests
             var hits = Directory.GetFiles(src, "*.cs").Where(f => Path.GetFileName(f) != "Overlay.cs").Where(f => { var t = File.ReadAllText(f); return t.Contains("LinearGradientBrush") || t.Contains("PathGradientBrush"); })
                 .Select(Path.GetFileName).ToList();
             Ok(hits.Count == 0, "no gradient brushes in the settings UI, menus or dialogs" + (hits.Count > 0 ? " (" + string.Join(", ", hits) + ")" : ""));
-            string settings = File.ReadAllText(Path.Combine(src, "SettingsForm.cs"));
+            string settings = File.ReadAllText(Path.Combine(src, "SettingsForm.cs")).Replace("\r\n", "\n"); // Windows checkouts use CRLF
             int a = settings.IndexOf("void BuildAdvancedPage()", StringComparison.Ordinal);
             int b = a < 0 ? -1 : settings.IndexOf("\n        }\n", a, StringComparison.Ordinal);
             Ok(a > 0 && b > a && !settings.Substring(a, b - a).Contains("Hk("), "hotkeys left the Advanced page");
