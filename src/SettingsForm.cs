@@ -327,7 +327,7 @@ namespace Fizz
         void BuildContent()
         {
             body = new Panel(); footer = new Panel(); status = new Label();
-            rail = new NavRail(k, S.SidebarCollapsed) { Version = "2.0.0", Font = Font };
+            rail = new NavRail(k, S.SidebarCollapsed) { Version = Updater.Current.ToString(3), Font = Font };
             body.BackColor = Theme.Bg;
             footer.BackColor = Theme.Bg; // flat: one hairline on top, muted status left, Close right
             footer.Paint += (s, e) => { using (var pen = new Pen(Theme.Hairline.IsEmpty ? Theme.Border : Theme.Hairline)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
@@ -1845,7 +1845,7 @@ namespace Fizz
     /// <summary>The About card: accent-coloured Fizz logo, name, version and tagline. Sizes its height to its text.</summary>
     internal sealed class LogoCard : Control
     {
-        internal const string Name_ = "Fizz 2.0.0";
+        internal const string Name_ = "Fizz 2.0.1";
         internal const string Tagline = "A minimal in-game overlay. No hooks, nothing injected.";
         readonly float k;
         Bitmap logo;

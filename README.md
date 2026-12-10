@@ -17,7 +17,7 @@
 - OLED (default), Dark and Light themes with your own accent colour.
 - Resizable settings window with UI zoom from 80% to 150% (Ctrl+= / Ctrl+- / Ctrl+0).
 
-New features start off, so Fizz stays at 0% CPU when no game is running. See `docs/README.txt` for what's new in 2.0.0.
+New features start off, so Fizz stays at 0% CPU when no game is running. See `docs/README.txt` for what's new in 2.0.
 
 ## Install
 1. Install the **PawnIO** driver from [pawnio.eu](https://pawnio.eu) so Fizz can read CPU temperature.

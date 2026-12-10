@@ -2,6 +2,10 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.0.1
+------------
+  - The OLED, Dark and Light theme cards show again on the Appearance page.
+
 NEW IN 2.0.0
 ------------
 Settings window
