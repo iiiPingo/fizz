@@ -97,10 +97,17 @@ namespace Fizz
                 return 0;
             }
 
-            bool createdNew;
-            Mutex wdMutex;
-            try { wdMutex = new Mutex(true, @"Local\Fizz.Watchdog", out createdNew); }
-            catch (UnauthorizedAccessException) { return 0; } // an elevated watchdog owns it
+            bool createdNew = false;
+            Mutex wdMutex = null;
+            // after an update the old watchdog needs a moment to let go of its mutex: wait for it (replace only)
+            for (int i = 0; ; i++)
+            {
+                try { wdMutex = new Mutex(true, @"Local\Fizz.Watchdog", out createdNew); }
+                catch (UnauthorizedAccessException) { return 0; } // an elevated watchdog owns it
+                if (createdNew || !replace || i >= 80) break;
+                wdMutex.Dispose(); wdMutex = null;
+                Thread.Sleep(100);
+            }
             if (!createdNew) return 0;
 
             try

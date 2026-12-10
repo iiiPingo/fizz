@@ -206,7 +206,7 @@ namespace Fizz
         CheckBox startWin, summaryCheck, csvCheck, gameSummary;
         Segmented themePick;
         SwatchRow appAccentRow;
-        CheckBox smoothUi, trackingCheck;
+        CheckBox smoothUi, trackingCheck, autoUpdate;
         SessionsView sessions;
         string currentPage = "Stats";
 
@@ -1139,6 +1139,17 @@ namespace Fizz
             openLogs.Click += (s, e) => { string d = System.IO.Path.Combine(Log.Dir, "logs"); System.IO.Directory.CreateDirectory(d); Process.Start("explorer.exe", "\"" + d + "\""); };
             p.Controls.Add(openLogs);
 
+            y += S96(44);
+            Lbl(p, "Updates", x, y, Theme.Text);
+            Lbl(p, "You have Fizz " + Updater.Current.ToString(3) + ".", x2 - S96(40), y, Theme.Dim);
+            y += S96(28);
+            var check = new RoundButton { Text = "Check for updates", Font = Font, Bounds = new Rectangle(x, y, S96(170), S96(32)) };
+            var updateNote = Lbl(p, "", x + S96(182), y + S96(7), Theme.Sub);
+            check.Click += (s, e) => app.CheckForUpdates(true, t => { if (!updateNote.IsDisposed) updateNote.Text = t; });
+            p.Controls.Add(check);
+            y += S96(44);
+            autoUpdate = Chk(p, "Check for updates automatically (once a day)", x, y, (s, e) => { app.AutoUpdateCheckChanged(autoUpdate.Checked); Changed(); });
+
         }
 
         static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };
@@ -1209,6 +1220,7 @@ namespace Fizz
                 graphCheck.Checked = S.FrametimeGraph;
                 tempWarnCheck.Checked = S.TempWarnings;
                 trackingCheck.Checked = S.SessionTracking;
+                autoUpdate.Checked = S.AutoUpdateCheck;
             }
             finally { loading = false; }
             LoadPresetIntoUi();

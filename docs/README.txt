@@ -1,0 +1,59 @@
+FIZZ
+A minimal in-game performance overlay for Windows.
+https://github.com/iiiPingo/Fizz
+
+NEW IN 2.0.0
+------------
+Settings window
+  - Fresh look: rounded cards, smooth animations, a side menu you can collapse to icons.
+  - Pick an accent colour for the app, or make your own in the colour picker.
+  - Live overlay preview on the Overlay page.
+  - "Move overlay": drag the overlay anywhere on the screen. It stays click-through in games.
+  - Click a hotkey box and press the keys to set it. Esc cancels, Backspace clears.
+  - Reorder stats on the Stats page. "Reset order" puts them back.
+  - "Add running app..." picks a game straight from what's open.
+  - New Sensors page: shows if CPU temps (PawnIO) and FPS (PresentMon) work, with one-click fixes.
+  - Sharper on high-DPI and mixed-DPI setups.
+
+Overlay
+  - New stat: 0.1% low FPS.
+  - Frametime graph under the stats (off by default).
+  - Temperature warnings: CPU turns amber at 85°C and red at 95°C, GPU at 80°C and 90°C (off by default).
+  - Ignore list: the overlay never shows while these apps are in front (Games page).
+  - Per-game layout: Compact (one small row of FPS stats) or Full.
+  - Frosted pill backdrop (off by default).
+
+Sessions (off by default)
+  - Turn on "Track game sessions" on the Sessions page.
+  - A session starts after a game has been in front for a minute and ends a minute after you leave it.
+  - See average FPS, 1% low, temps and smoothness, plus an FPS and temps chart.
+  - Compare with your last session of the same game under "Advanced details".
+  - Copy the summary as an image, or export a diagnostic zip (your user name and paths are removed).
+  - Fizz keeps the last 25 sessions.
+
+Updates
+  - "Check for updates" on the Advanced page shows what's new and can update Fizz in place.
+  - Automatic daily check is off by default.
+  - If an update fails, Fizz puts the old files back.
+
+Under the hood
+  - Settings save safely (never half-written), even if another program has the file open.
+  - Fizz restarts itself after a crash, and stops trying if it keeps crashing.
+  - Stats show "--" instead of frozen numbers if a sensor hangs.
+  - Still 100% hook-free: nothing is injected into games.
+
+HOTKEYS
+-------
+  Ctrl+Alt+F  show / hide
+  Ctrl+Alt+L  switch layout
+  Ctrl+Alt+P  next preset
+  Change them on the Advanced page.
+
+SETUP
+-----
+1. Install the PawnIO driver from https://pawnio.eu so Fizz can read CPU temperature.
+2. Unzip Fizz and run Fizz.exe. Accept the UAC prompt once.
+3. Run games in borderless mode for the best results.
+
+Settings live in %APPDATA%\Fizz\settings.json.
+Close Fizz from the tray icon, or run "Fizz.exe --exit".

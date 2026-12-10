@@ -13,11 +13,14 @@ namespace Fizz
         const long MaxBytes = 1024 * 1024;
         static readonly int Pid = System.Diagnostics.Process.GetCurrentProcess().Id;
 
+        /// <summary>Tests point this at a temp folder so they never write into %APPDATA%\Fizz.</summary>
+        public static string DirOverride;
+
         public static string Dir
         {
             get
             {
-                string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fizz");
+                string d = DirOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fizz");
                 try { Directory.CreateDirectory(d); } catch { }
                 return d;
             }

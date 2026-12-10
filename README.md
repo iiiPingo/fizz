@@ -4,12 +4,19 @@
 <p align="center"><a href="../../releases/latest"><b>Download the latest release</b></a></p>
 
 ## Features
-- FPS and 1% low, GPU/CPU temps and load, RAM, VRAM and present mode. Pick and reorder them.
+- FPS, 1% and 0.1% lows, frametime, GPU/CPU temps and load, RAM, VRAM and present mode. Pick and reorder them.
 - Click-through overlay window. Nothing is injected into games.
 - Shows up when a game is in front and hides on the desktop.
-- Hotkeys: **Ctrl+Alt+F** show/hide, **Ctrl+Alt+L** layout, **Ctrl+Alt+P** next preset.
-- Per-game presets, session summary and optional CSV logs.
-- Dark, OLED and Light themes for the settings window.
+- Drag the overlay anywhere with **Move overlay**, with a live preview in Settings.
+- Optional frametime graph and temperature warnings.
+- Per-game presets and layouts, plus an Ignore list.
+- Optional session tracking with charts, compare and a diagnostic export.
+- Sensor Health page with one-click fixes for CPU temps and FPS.
+- Built-in update check (manual, or daily if you turn it on).
+- Hotkeys: **Ctrl+Alt+F** show/hide, **Ctrl+Alt+L** layout, **Ctrl+Alt+P** next preset. Click a box to change them.
+- Dark, OLED and Light themes with your own accent colour.
+
+New features start off, so Fizz stays at 0% CPU when no game is running. See `docs/README.txt` for what's new in 2.0.0.
 
 ## Install
 1. Install the **PawnIO** driver from [pawnio.eu](https://pawnio.eu) so Fizz can read CPU temperature.
@@ -18,7 +25,10 @@
 Run games in borderless mode. Some anti-cheats (e.g. FACEIT) may block PawnIO. Release notes are on the [Releases](../../releases) page.
 
 ## Build
-C# WinForms, .NET Framework 4.8. `./build.sh` builds `out/Fizz.exe` with Mono's `mcs`. Tests are in `tests/`.
+C# WinForms, .NET Framework 4.8, no NuGet packages.
+- `bash build.sh` builds `out/Fizz.exe` with Mono's `mcs`.
+- Or `dotnet build src/Fizz.csproj` (Windows needs the .NET Framework 4.8 Developer Pack).
+- Tests: `./tests/run.sh` (Mono) or `dotnet build tests/FizzTests/FizzTests.csproj`. Pick suites with `--filter FizzStage1Tests` and list them with `--list`.
 
 ## Third-party
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) 0.9.6 (MPL-2.0), in `lib/lhm096`

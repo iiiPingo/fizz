@@ -64,6 +64,9 @@ namespace Fizz
         public readonly SessionStore SessionStore = new SessionStore(Path.Combine(Log.Dir, "sessions"));
         readonly SessionRecorder recorder;
         DateTime lastRecorderUtc = DateTime.MinValue;
+        readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer();
+        volatile bool checkingUpdate;
+        UpdateDialog updateDialog;
         public readonly bool Elevated = Startup.IsElevated;
         public bool PawnIo = Startup.PawnIoInstalled;
 
@@ -131,6 +134,9 @@ namespace Fizz
             ApplyMotion();
             PresentMon = new PresentMonService(Frames);
             recorder = new SessionRecorder(SessionStore) { Enabled = Settings.SessionTracking };
+            try { Updater.CleanupOldBackups(Path.GetDirectoryName(Startup.ExePath)); } catch (Exception ex) { Log.Error("Updater.Cleanup", ex); }
+            updateTimer.Tick += (s, e) => { updateTimer.Interval = 24 * 60 * 60 * 1000; CheckForUpdates(false, null); };
+            AutoUpdateCheckChanged(Settings.AutoUpdateCheck);
             Frames.TargetFrame = recorder.AddFrame;
             for (int i = 0; i < valueKeys.Length; i++) valueKeys[i] = long.MinValue;
             for (int i = 0; i < Stats.All.Length; i++) { templates[i, 1] = Stats.All[i].Template; templates[i, 0] = StripUnit(Stats.All[i].Template); }
@@ -1213,6 +1219,63 @@ namespace Fizz
             catch (Exception ex) { Log.Error("SensorDump", ex); }
         }
 
+        // ================= updates =================
+
+        /// <summary>Turns the daily update check on or off. Off = no timer, no network, nothing running.</summary>
+        public void AutoUpdateCheckChanged(bool on)
+        {
+            Settings.AutoUpdateCheck = on;
+            updateTimer.Stop();
+            if (on) { updateTimer.Interval = 60 * 1000; updateTimer.Start(); } // first look a minute after start, then daily
+        }
+
+        /// <summary>
+        /// Asks GitHub for the latest release. <paramref name="manual"/> (the Check button) always reports back through
+        /// <paramref name="note"/>; the automatic check stays quiet unless there's something new (then a tray balloon).
+        /// </summary>
+        public void CheckForUpdates(bool manual, Action<string> note)
+        {
+            if (checkingUpdate) { if (note != null) note("Already checking..."); return; }
+            checkingUpdate = true;
+            if (note != null) note("Checking for updates...");
+            new Thread(() =>
+            {
+                string err = null;
+                ReleaseInfo r = null;
+                try { r = Updater.FetchLatest(8000, out err); }
+                catch (Exception ex) { err = Updater.OfflineError; Log.Error("CheckForUpdates", ex); }
+                BeginInvokeUi(() =>
+                {
+                    checkingUpdate = false;
+                    var cur = Updater.Current;
+                    if (r == null) { if (manual && note != null) note(err ?? Updater.OfflineError); return; }
+                    if (!Updater.IsNewer(r.Tag, cur))
+                    {
+                        if (manual && note != null) note("You're on the latest version (" + cur.ToString(3) + ").");
+                        return;
+                    }
+                    if (note != null) note("Fizz " + r.Tag + " is out.");
+                    if (manual) ShowUpdate(r);
+                    else Balloon("Fizz update", "Fizz " + r.Tag + " is out. Click to see what's new.", () => ShowUpdate(r));
+                });
+            }) { IsBackground = true, Name = "Fizz.UpdateCheck" }.Start();
+        }
+
+        void ShowUpdate(ReleaseInfo r)
+        {
+            if (updateDialog != null && !updateDialog.IsDisposed) { updateDialog.Activate(); return; }
+            updateDialog = new UpdateDialog(r, Updater.Current);
+            updateDialog.Updated += exe =>
+            {
+                Log.Info("Update installed; restarting into " + r.Tag);
+                if (Updater.LaunchUpdated(exe)) ExitApp(0);
+                else Balloon("Fizz update", "The update is installed. Start Fizz again to finish.", null);
+            };
+            updateDialog.FormClosed += (s, e) => updateDialog = null;
+            updateDialog.Show();
+            updateDialog.Activate();
+        }
+
         // ================= Sessions page =================
 
         /// <summary>Saves a diagnostic zip for <paramref name="r"/> to the Desktop (user name and paths scrubbed). Returns its path.</summary>
@@ -1252,6 +1315,7 @@ namespace Fizz
                 samplerWake.Set();
                 uiTimer.Stop();
                 followTimer.Stop();
+                updateTimer.Stop();
                 follower.Stop();
                 SystemEvents.PowerModeChanged -= OnPowerModeChanged;
                 SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
@@ -1269,6 +1333,8 @@ namespace Fizz
                 overlay.Dispose();
                 if (placer != null && !placer.IsDisposed) placer.Close();
                 if (previewRenderer != null) previewRenderer.Dispose();
+                if (updateDialog != null && !updateDialog.IsDisposed) updateDialog.Close();
+                updateTimer.Dispose();
                 if (hbView != null) hbView.Dispose();
                 if (hbFile != null) hbFile.Dispose();
                 Log.Info("Fizz exited (code " + ExitCode + ")");

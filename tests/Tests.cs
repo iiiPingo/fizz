@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Text;
 
 namespace Fizz.Tests
@@ -50,6 +51,7 @@ namespace Fizz.Tests
             // stage suites (tests/FizzTests/*.cs)
             add("FizzStage1Tests", FizzStage1Tests.Run);
             add("FizzStage2Tests", FizzStage2Tests.Run);
+            add("FizzStage3Tests", FizzStage3Tests.Run);
             return l;
         }
 
@@ -73,6 +75,8 @@ namespace Fizz.Tests
                 if ((args[i] == "--filter" || args[i] == "-f") && i + 1 < args.Length)
                     filters = args[++i].Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
             }
+            // logs and anything else under Log.Dir go to a throwaway folder, never %APPDATA%\Fizz
+            Log.DirOverride = Path.Combine(Path.GetTempPath(), "fizz-tests-" + Process.GetCurrentProcess().Id);
             var sw = Stopwatch.StartNew();
             int ran = 0;
             foreach (var s in Suites())

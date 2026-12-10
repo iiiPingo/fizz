@@ -165,6 +165,7 @@ namespace Fizz
         [DataMember(Name = "tempwarnings", Order = 30)] public bool TempWarnings;           // CPU 85/95 °C, GPU 80/90 °C turn amber/red
         [DataMember(Name = "ignoreapps", Order = 31)] public List<string> IgnoreApps = new List<string>(); // never show the overlay while these are in front
         [DataMember(Name = "sessiontracking", Order = 32)] public bool SessionTracking;     // save a session summary per game (Sessions page)
+        [DataMember(Name = "autoupdatecheck", Order = 33)] public bool AutoUpdateCheck;     // look for a new version on GitHub once a day
 
         [OnDeserializing]
         void OnDeserializing(StreamingContext c) { ApplyFieldDefaults(); }
@@ -175,7 +176,7 @@ namespace Fizz
             Version = 1; Mode = "Auto"; Corner = "TopLeft"; Margin = 12; ActivePreset = "Full";
             UiTheme = "Dark";
             SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E"; OffsetX = OffsetY = 0; Frosted = false;
-            FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = false;
+            FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = false; AutoUpdateCheck = false;
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
             StartWithWindows = true; SampleMs = 500; HotkeyToggle = "Ctrl+Alt+F"; HotkeyLayout = "Ctrl+Alt+L"; HotkeyPreset = "Ctrl+Alt+P";
