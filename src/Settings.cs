@@ -176,6 +176,7 @@ namespace Fizz
         [DataMember(Name = "WindowMaximized", Order = 39)] public bool WindowMaximized;
         /// <summary>2.0.2 turned session tracking on for everyone once; after that, the user's own choice stays.</summary>
         [DataMember(Name = "trackingdefault", Order = 40)] public bool TrackingDefaultApplied;
+        [DataMember(Name = "minimaldefault", Order = 41)] public bool MinimalDefaultApplied; // 2.0.3: the new Minimal look was offered once
 
         [OnDeserializing]
         void OnDeserializing(StreamingContext c) { ApplyFieldDefaults(); }
@@ -188,6 +189,7 @@ namespace Fizz
             SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E"; OffsetX = OffsetY = 0; Frosted = false;
             FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = true; AutoUpdateCheck = false;
             TrackingDefaultApplied = false;
+            MinimalDefaultApplied = false;
             UiZoom = 100; WindowX = WindowY = WindowW = WindowH = 0; WindowMaximized = false;
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
@@ -283,6 +285,29 @@ namespace Fizz
             return p;
         }
 
+        /// <summary>
+        /// Minimal (2.0.3): FPS, GPU and CPU temperature and load, VRAM and RAM in one small stacked card with quiet
+        /// light grey labels and a soft grey outline.
+        /// </summary>
+        internal static Preset MakeMinimal()
+        {
+            var p = MakePreset("Minimal", Stat.Fps, Stat.GpuTemp, Stat.GpuLoad, Stat.CpuTemp, Stat.CpuLoad, Stat.Vram, Stat.Ram);
+            p.Accent = MinimalAccent;
+            return p;
+        }
+
+        internal const string MinimalAccent = "#D2D2DA";
+
+        /// <summary>The 1.x/2.0 Minimal default: only FPS on, default look. Anything the user changed is left alone.</summary>
+        internal static bool IsOldMinimal(Preset p)
+        {
+            if (p == null || p.Items == null) return false;
+            int on = 0; bool fps = false;
+            foreach (var i in p.Items) if (i != null && i.On) { on++; if (string.Equals(i.Id, Stats.Get(Stat.Fps).Key, StringComparison.OrdinalIgnoreCase)) fps = true; }
+            return on == 1 && fps && p.Vertical && p.Background && string.Equals(p.Accent, "#FF5C9E", StringComparison.OrdinalIgnoreCase)
+                   && Math.Abs(p.FontSize - 10.5f) < 0.01f && p.Opacity == 95;
+        }
+
         static StatItem NewItem(Stat id, bool on)
         {
             var d = Stats.Get(id);
@@ -313,8 +338,15 @@ namespace Fizz
             {
                 Presets.Add(MakePreset("Full", Stat.Fps, Stat.Low1, Stat.FrameTime, Stat.GpuTemp, Stat.GpuLoad, Stat.Vram,
                     Stat.CpuTemp, Stat.CpuLoad, Stat.Ram));
-                Presets.Add(MakePreset("Minimal", Stat.Fps));
+                Presets.Add(MakeMinimal());
                 Presets.Add(MakePreset("Temps", Stat.Fps, Stat.GpuTemp, Stat.CpuTemp));
+            }
+            if (!MinimalDefaultApplied)
+            {
+                // once (2.0.3): a Minimal preset still on the old FPS-only default gets the new Minimal look
+                int i = Presets.FindIndex(p => string.Equals(p.Name, "Minimal", StringComparison.OrdinalIgnoreCase));
+                if (i >= 0 && IsOldMinimal(Presets[i])) Presets[i] = MakeMinimal();
+                MinimalDefaultApplied = true;
             }
             if (!FirstRunDone && NotGames.Count == 0) NotGames.AddRange(DefaultNotGames);
             if (Version < 2)

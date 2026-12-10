@@ -1093,6 +1093,7 @@ namespace Fizz
             int hintH = Font.Height * 2 + S96(4);
             offsetHint = Lbl(place, "", move.Right + S96(14), CtlTop(y) + (S96(30) - hintH) / 2, Theme.Sub);
             offsetHint.AutoSize = false;
+            offsetHint.TextAlign = ContentAlignment.MiddleLeft; // one line sits level with the button, two lines center on it
             offsetHint.Size = new Size(cw - place.Pad - offsetHint.Left, hintH);
             offsetHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             y += RowH;
@@ -1577,8 +1578,8 @@ namespace Fizz
             appAccentRow.Picked += (s, e) => { var c = appAccentRow.Value; BeginInvoke(new Action(() => app.AppAccentChanged(c, currentPage, Location))); };
             feel.Controls.Add(appAccentRow);
             y += RowH;
-            var accentHint = Wrap(feel, "The + circle opens a custom colour picker.", lx, y - S96(6), tw, Theme.Dim);
-            y = accentHint.Bottom + S96(8);
+            var accentHint = Wrap(feel, "The + circle opens a custom colour picker.", lx, y - S96(2), tw, Theme.Dim);
+            y = accentHint.Bottom + S96(12);
             feel.Dividers.Add(y);
             y += S96(6);
 
@@ -1592,8 +1593,8 @@ namespace Fizz
             zIn.Click += (s, e) => QueueZoom(ZoomKeys.Apply(pendingZoom, 1));
             zReset.Click += (s, e) => QueueZoom(Theme.ZoomDefault);
             y += RowH;
-            var zoomHint = Wrap(feel, "80% to 150%. Ctrl+= and Ctrl+- work anywhere in this window, Ctrl+0 resets.", lx, y - S96(6), tw, Theme.Dim);
-            y = zoomHint.Bottom + S96(8);
+            var zoomHint = Wrap(feel, "80% to 150%. Ctrl+= and Ctrl+- zoom, Ctrl+0 resets.", lx, y - S96(2), tw, Theme.Dim);
+            y = zoomHint.Bottom + S96(12);
             feel.Dividers.Add(y);
             y += S96(2);
 
@@ -1942,7 +1943,7 @@ namespace Fizz
     /// <summary>The About card: accent-coloured Fizz logo, name, version and tagline. Sizes its height to its text.</summary>
     internal sealed class LogoCard : Control
     {
-        internal const string Name_ = "Fizz 2.0.2";
+        internal const string Name_ = "Fizz 2.0.3";
         internal const string Tagline = "A minimal in-game overlay. No hooks, nothing injected.";
         readonly float k;
         Bitmap logo;

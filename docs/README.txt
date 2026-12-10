@@ -2,6 +2,15 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.0.3
+------------
+  - New Minimal preset: FPS, GPU and CPU temperature and load, VRAM and RAM in a small card.
+    If your Minimal preset was never changed, it gets the new look.
+  - Overlay text sits in the middle of its outline.
+  - The tray menu opens with a short fade, and its edges, arrows and header no longer get cut off.
+  - The Move overlay sentence lines up with its button, and the Look and feel hints have more room.
+  - The README and taskbar use the new logo.
+
 NEW IN 2.0.2
 ------------
   - Fixed a crash and red X boxes after changing the theme or accent colour.

@@ -285,7 +285,11 @@ namespace Fizz
         public static void Prepare(ToolStripDropDown dd)
         {
             if (dd == null) return;
-            dd.Padding = new Padding(5);
+            // Top and bottom room for the rounded corners. Sideways the menu ignores right padding when it sizes itself
+            // (arrows got clipped), so the rows keep their own inset instead: see PillInset and ArrowInset.
+            var pad = new Padding(1, 6, 1, 6);
+            if (dd.Padding != pad) dd.Padding = pad;
+            AnimateOpen(dd);
             try { if (Theme.Win11 && dd.DropShadowEnabled) dd.DropShadowEnabled = false; } catch { }
             foreach (ToolStripItem it in dd.Items)
             {
@@ -297,6 +301,58 @@ namespace Fizz
                     Prepare(sub);
                 }
             }
+        }
+
+        /// <summary>The hover pill's gap from each side of a row (px).</summary>
+        internal const float PillInset = 5f;
+        /// <summary>Submenu arrows end this far from a row's right edge (px).</summary>
+        internal const int ArrowInset = 10;
+
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ToolStripDropDown, object> animated = new System.Runtime.CompilerServices.ConditionalWeakTable<ToolStripDropDown, object>();
+
+        /// <summary>Open with a short fade and a small upward slide (Smooth UI). Instant when Smooth UI is off.</summary>
+        static void AnimateOpen(ToolStripDropDown dd)
+        {
+            object seen;
+            if (animated.TryGetValue(dd, out seen)) return;
+            animated.Add(dd, dd);
+            dd.Opened += (s, e) =>
+            {
+                if (!Motion.Enabled || Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+                try
+                {
+                    int top = dd.Top, lift = Math.Max(4, (int)Math.Round(6 * Theme.Zoom));
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    var t = new Timer { Interval = 10 };
+                    dd.Opacity = 0.0;
+                    dd.Top = top + lift;
+                    t.Tick += (s2, e2) =>
+                    {
+                        float p = OpenProgress(clock.Elapsed.TotalMilliseconds);
+                        bool done = p >= 1f || dd.IsDisposed || !dd.Visible;
+                        try
+                        {
+                            if (!dd.IsDisposed)
+                            {
+                                dd.Opacity = done ? 1.0 : p;
+                                dd.Top = top + (int)Math.Round(lift * (1f - p));
+                            }
+                        }
+                        catch { }
+                        if (done) { t.Stop(); t.Dispose(); }
+                    };
+                    dd.Closed += (s3, e3) => { if (t.Enabled) { t.Stop(); t.Dispose(); } try { dd.Opacity = 1.0; } catch { } };
+                    t.Start();
+                }
+                catch { try { dd.Opacity = 1.0; } catch { } }
+            };
+        }
+
+        /// <summary>Ease-out over 140 ms: 0 at the start, 1 when done.</summary>
+        internal static float OpenProgress(double ms)
+        {
+            double x = Math.Max(0, Math.Min(1, ms / 140.0));
+            return (float)(1 - Math.Pow(1 - x, 3));
         }
 
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -361,7 +417,7 @@ namespace Fizz
             if (hot == null) return;
             // drawn in this row's coordinates; each row paints its own slice of the pill while it moves.
             // Rows already sit inside the menu's 5px padding, so the pill never touches the outer border.
-            var r = new RectangleF(1.5f, gl.Y.Value - e.Item.Bounds.Y + 1.5f, e.Item.Width - 3f, hot.Height - 3f);
+            var r = new RectangleF(PillInset, gl.Y.Value - e.Item.Bounds.Y + 1.5f, e.Item.Width - 2 * PillInset, hot.Height - 3f);
             if (r.Bottom <= 0 || r.Top >= e.Item.Height) return;
             Ui.Fill(e.Graphics, r, hot.Pressed ? Theme.Selected : Theme.ControlHover, 6);
         }
@@ -386,6 +442,9 @@ namespace Fizz
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = e.ArrowRectangle;
+            // keep the chevron inside the row (and the hover pill), clear of the menu's right edge
+            int maxRight = e.Item != null ? e.Item.Width - ArrowInset : r.Right;
+            if (r.Right > maxRight) r.X -= r.Right - maxRight;
             float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, s = Math.Max(3f, r.Height * 0.18f);
             using (var p = new Pen(Theme.Sub, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLines(p, new[] { new PointF(cx - s / 2, cy - s), new PointF(cx + s / 2, cy), new PointF(cx - s / 2, cy + s) });

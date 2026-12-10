@@ -293,6 +293,7 @@ namespace Fizz
         }
 
         float valueAscent, labelAscent;
+        float valueInkMid; // middle of the digits and capitals, from the top of the text cell (px)
 
         void EnsureFonts(float px)
         {
@@ -307,8 +308,28 @@ namespace Fizz
             float em = fam.GetEmHeight(FontStyle.Regular), asc = fam.GetCellAscent(FontStyle.Regular);
             valueAscent = valueFont.Size * asc / em;
             labelAscent = labelFont.Size * asc / em;
+            valueInkMid = InkMid(fam, valueFont.Size, valueAscent);
             templateWidth.Clear();
             fontScaleKey = key;
+        }
+
+        /// <summary>
+        /// Where the middle of the visible digits and capitals sits below the top of the text cell. The cell also holds room
+        /// for descenders, so centering the cell leaves the text looking high; centering this point centers what you see.
+        /// </summary>
+        internal static float InkMid(FontFamily fam, float sizePx, float ascentPx)
+        {
+            try
+            {
+                using (var path = new GraphicsPath())
+                {
+                    path.AddString("0123456789HMGB%", fam, (int)FontStyle.Regular, sizePx, PointF.Empty, Typo);
+                    var b = path.GetBounds();
+                    if (b.Height > 0 && b.Bottom <= ascentPx * 1.5f) return (b.Top + b.Bottom) / 2f;
+                }
+            }
+            catch { }
+            return ascentPx * 0.62f; // typical: caps reach about 72% of the ascent
         }
 
         void EnsureSurface(int w, int h)
@@ -463,7 +484,8 @@ namespace Fizz
             }
 
             int v = 0;
-            float x = pad, y = padV;
+            // center the visible text (not the text cell) in each line, so it sits in the middle of the pill
+            float x = pad, y = padV + (lineH / 2f - valueInkMid);
             for (int i = 0; i < c.GroupCount; i++)
             {
                 var grp = c.Groups[i];

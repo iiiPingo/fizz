@@ -1081,7 +1081,7 @@ namespace Fizz
                 else if (!ReferenceEquals(oldFont, fresh)) oldFont.Dispose();
                 if (headFont != null) { headFont.Dispose(); headFont = null; }
             }
-            var head = new ToolStripMenuItem("Fizz" + (Elevated ? "" : "  (limited: not admin)")) { Enabled = false, Padding = new Padding(0, 4, 0, 4) };
+            var head = new ToolStripMenuItem("Fizz" + (Elevated ? "" : "  (limited: not admin)")) { Enabled = false, Padding = new Padding(0, 6, 0, 4) };
             head.Font = headFont ?? (headFont = Theme.UiSemi(10f));
             menu.Items.Add(head);
             // which game is being monitored, one click from the Sessions page (where it can be changed)

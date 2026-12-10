@@ -36,6 +36,8 @@ namespace Fizz.Tests
                 NoGradients();
                 FontKept();
                 TrackingMigration(root);
+                MinimalLook(root);
+                MenuOpen();
             }
             finally
             {
@@ -170,7 +172,7 @@ namespace Fizz.Tests
             Ok(!string.IsNullOrEmpty(Theme.GKeyboard), "Shortcuts has a keyboard icon");
             var d = FizzSettings.CreateDefault();
             Ok(SettingsForm.HotkeyDefaults.SequenceEqual(new[] { d.HotkeyToggle, d.HotkeyLayout, d.HotkeyPreset }), "Reset all shortcuts goes back to the real defaults");
-            Ok(LogoCard.Name_ == "Fizz " + Updater.Current.ToString(3) && LogoCard.Name_ == "Fizz 2.0.2", "About card shows Fizz 2.0.2");
+            Ok(LogoCard.Name_ == "Fizz " + Updater.Current.ToString(3) && LogoCard.Name_ == "Fizz 2.0.3", "About card shows Fizz 2.0.3");
             Ok(LogoCard.Tagline == "A minimal in-game overlay. No hooks, nothing injected.", "About card tagline");
             Ok(ListHost.SnapRows(250, 34) == 238 && ListHost.SnapRows(20, 34) == 34 && ListHost.SnapRows(100, 0) == 100, "lists show whole rows only");
         }
@@ -268,6 +270,42 @@ namespace Fizz.Tests
             Ok(s.Save(path), "saved with tracking off");
             var back = FizzSettings.Load(path);
             Ok(!back.SessionTracking, "after that, turning it off sticks");
+        }
+
+        static void MinimalLook(string root)
+        {
+            var s = FizzSettings.CreateDefault();
+            var m = s.Presets.First(p => p.Name == "Minimal");
+            var on = m.Items.Where(i => i.On).Select(i => i.Id).ToArray();
+            Ok(on.Length == 7 && on[0] == Stats.Get(Stat.Fps).Key && on.Contains(Stats.Get(Stat.GpuTemp).Key) && on.Contains(Stats.Get(Stat.CpuLoad).Key)
+               && on.Contains(Stats.Get(Stat.Vram).Key) && on.Contains(Stats.Get(Stat.Ram).Key), "Minimal shows FPS, GPU, CPU, VRAM and RAM");
+            Ok(m.Vertical && m.Background && m.Accent == FizzSettings.MinimalAccent, "Minimal is a stacked card with grey labels");
+
+            // an older file whose Minimal is still the FPS-only default gets the new look once
+            var old = FizzSettings.CreateDefault();
+            int idx = old.Presets.FindIndex(p => p.Name == "Minimal");
+            var legacy = new Preset { Name = "Minimal" };
+            foreach (var d in Stats.DisplayOrder) legacy.Items.Add(new StatItem { Id = Stats.Get(d).Key, On = d == Stat.Fps, Label = true, Unit = true });
+            old.Presets[idx] = legacy;
+            old.MinimalDefaultApplied = false;
+            Ok(FizzSettings.IsOldMinimal(legacy), "the old FPS-only Minimal is recognised");
+            old.Repair();
+            Ok(old.Presets[idx].Items.Count(i => i.On) == 7 && old.MinimalDefaultApplied, "and upgraded once");
+
+            // a Minimal the user changed is left alone
+            var mine = FizzSettings.CreateDefault();
+            var mm = mine.Presets.First(p => p.Name == "Minimal");
+            foreach (var i in mm.Items) i.On = i.Id == Stats.Get(Stat.Fps).Key;
+            mm.Accent = "#00FF00";
+            mine.MinimalDefaultApplied = false; mine.Repair();
+            Ok(mine.Presets.First(p => p.Name == "Minimal").Accent == "#00FF00", "a customised Minimal is kept");
+        }
+
+        static void MenuOpen()
+        {
+            Ok(DarkMenuRenderer.OpenProgress(0) == 0f && DarkMenuRenderer.OpenProgress(140) == 1f && DarkMenuRenderer.OpenProgress(9999) == 1f, "menu open animation runs 0 to 1 in 140 ms");
+            Ok(DarkMenuRenderer.OpenProgress(70) > 0.5f, "and eases out (more than half way at half time)");
+            Ok(DarkMenuRenderer.PillInset >= 4f && DarkMenuRenderer.ArrowInset > DarkMenuRenderer.PillInset, "hover pill and arrows stay inside the menu");
         }
     }
 }
