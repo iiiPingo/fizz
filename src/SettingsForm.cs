@@ -242,7 +242,7 @@ namespace Fizz
         DarkCombo layoutBox;
         Slider fontBar, opacityBar;
         Label fontVal, opacityVal;
-        CheckBox bgCheck, frostedCheck, graphCheck, tempWarnCheck;
+        CheckBox bgCheck, frostedCheck, graphCheck, tempWarnCheck, captureCheck;
         SwatchRow accentRow;
         OverlayPreviewCard preview;
         Label offsetHint;
@@ -1168,6 +1168,7 @@ namespace Fizz
             int b;
             graphCheck = ToggleRow(disp, y, "Frametime graph", "A small frametime line under the stats. Spikes mean stutter.", (s, e) => { S.FrametimeGraph = graphCheck.Checked; Changed(); }, out b);
             tempWarnCheck = ToggleRow(disp, b, "Temperature warnings", "CPU turns amber at 85°C, red at 95°C. GPU at 80°C and 90°C.", (s, e) => { S.TempWarnings = tempWarnCheck.Checked; Changed(); }, out b);
+            captureCheck = ToggleRow(disp, b, "Show in screen shares", "Off: Discord, OBS and screenshots don't see the overlay, only you do.", (s, e) => { S.ShowInCapture = captureCheck.Checked; Changed(); }, out b);
             Finish(disp, b);
 
             Flow(p, PageTop, new Control[] { place }, new Control[] { styleCard, disp });
@@ -1853,6 +1854,7 @@ namespace Fizz
                 frostedCheck.Checked = S.Frosted;
                 graphCheck.Checked = S.FrametimeGraph;
                 tempWarnCheck.Checked = S.TempWarnings;
+                captureCheck.Checked = S.ShowInCapture;
                 trackingCheck.Checked = S.SessionTracking;
                 autoUpdate.Checked = S.AutoUpdateCheck;
             }
@@ -1943,7 +1945,7 @@ namespace Fizz
     /// <summary>The About card: accent-coloured Fizz logo, name, version and tagline. Sizes its height to its text.</summary>
     internal sealed class LogoCard : Control
     {
-        internal const string Name_ = "Fizz 2.0.3";
+        internal const string Name_ = "Fizz 2.0.4";
         internal const string Tagline = "A minimal in-game overlay. No hooks, nothing injected.";
         readonly float k;
         Bitmap logo;

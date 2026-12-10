@@ -2,6 +2,12 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.0.4
+------------
+  - New "Show in screen shares" switch on the Overlay page, off by default. When off,
+    Discord, OBS, screenshots and other captures don't see the overlay; you still do.
+    (Needs Windows 10 version 2004 or later. Sharing only a game window never includes it.)
+
 NEW IN 2.0.3
 ------------
   - New Minimal preset: FPS, GPU and CPU temperature and load, VRAM and RAM in a small card.

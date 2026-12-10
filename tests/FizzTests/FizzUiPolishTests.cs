@@ -38,6 +38,7 @@ namespace Fizz.Tests
                 TrackingMigration(root);
                 MinimalLook(root);
                 MenuOpen();
+                CaptureSetting(root);
             }
             finally
             {
@@ -172,7 +173,7 @@ namespace Fizz.Tests
             Ok(!string.IsNullOrEmpty(Theme.GKeyboard), "Shortcuts has a keyboard icon");
             var d = FizzSettings.CreateDefault();
             Ok(SettingsForm.HotkeyDefaults.SequenceEqual(new[] { d.HotkeyToggle, d.HotkeyLayout, d.HotkeyPreset }), "Reset all shortcuts goes back to the real defaults");
-            Ok(LogoCard.Name_ == "Fizz " + Updater.Current.ToString(3) && LogoCard.Name_ == "Fizz 2.0.3", "About card shows Fizz 2.0.3");
+            Ok(LogoCard.Name_ == "Fizz " + Updater.Current.ToString(3) && LogoCard.Name_ == "Fizz 2.0.4", "About card shows Fizz 2.0.4");
             Ok(LogoCard.Tagline == "A minimal in-game overlay. No hooks, nothing injected.", "About card tagline");
             Ok(ListHost.SnapRows(250, 34) == 238 && ListHost.SnapRows(20, 34) == 34 && ListHost.SnapRows(100, 0) == 100, "lists show whole rows only");
         }
@@ -306,6 +307,17 @@ namespace Fizz.Tests
             Ok(DarkMenuRenderer.OpenProgress(0) == 0f && DarkMenuRenderer.OpenProgress(140) == 1f && DarkMenuRenderer.OpenProgress(9999) == 1f, "menu open animation runs 0 to 1 in 140 ms");
             Ok(DarkMenuRenderer.OpenProgress(70) > 0.5f, "and eases out (more than half way at half time)");
             Ok(DarkMenuRenderer.PillInset >= 4f && DarkMenuRenderer.ArrowInset > DarkMenuRenderer.PillInset, "hover pill and arrows stay inside the menu");
+        }
+
+        static void CaptureSetting(string root)
+        {
+            Ok(!FizzSettings.CreateDefault().ShowInCapture, "the overlay is hidden from screen shares by default");
+            string path = Path.Combine(root, "capture.json");
+            File.WriteAllText(path, "{\"UiTheme\":\"Dark\"}");
+            Ok(!FizzSettings.Load(path).ShowInCapture, "older settings files keep it hidden");
+            var s = FizzSettings.CreateDefault(); s.ShowInCapture = true;
+            Ok(s.Save(path) && File.ReadAllText(path).Replace(" ", "").Contains("\"showincapture\":true"), "stored as showincapture");
+            Ok(FizzSettings.Load(path).ShowInCapture, "turning it on sticks");
         }
     }
 }

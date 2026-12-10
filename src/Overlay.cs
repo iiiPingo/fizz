@@ -140,6 +140,46 @@ namespace Fizz
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
+        // ---- screen shares and recordings ----
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+        const uint WDA_NONE = 0x0, WDA_EXCLUDEFROMCAPTURE = 0x11; // 0x11 needs Windows 10 2004 or later
+
+        bool showInCapture;
+        int appliedCapture = -1; // -1 not applied yet, 0 hidden, 1 shown
+
+        /// <summary>
+        /// Off (default): screen shares, recordings and screenshots skip the overlay; you still see it on your screen.
+        /// On: it is captured like any other window. Cheap to call often: only a change reaches Windows.
+        /// </summary>
+        public void SetShowInCapture(bool show)
+        {
+            showInCapture = show;
+            ApplyCapture();
+        }
+
+        void ApplyCapture()
+        {
+            if (!IsHandleCreated || Environment.OSVersion.Platform != PlatformID.Win32NT) return;
+            int want = showInCapture ? 1 : 0;
+            if (appliedCapture == want) return;
+            try
+            {
+                // On Windows before 10 2004 exclusion is refused: the overlay just stays visible in captures, as before
+                if (!SetWindowDisplayAffinity(Handle, showInCapture ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE) && !showInCapture)
+                    Log.Throttled("capture-affinity", "Hiding the overlay from screen capture isn't supported here (needs Windows 10 2004 or later).", 3600);
+            }
+            catch (Exception ex) { Log.Throttled("capture-affinity", "SetWindowDisplayAffinity: " + ex.Message, 3600); }
+            appliedCapture = want;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            appliedCapture = -1;
+            ApplyCapture();
+        }
+
         // Never let anything make it visible the WinForms way (that could steal focus from the game).
         protected override void SetVisibleCore(bool value)
         {

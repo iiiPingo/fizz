@@ -154,6 +154,7 @@ namespace Fizz
             }
             Beat();
 
+            overlay.SetShowInCapture(Settings.ShowInCapture); // hidden from screen shares unless the user turned this on
             tray.Icon = Theme.LoadTrayIcon(SystemInformation.SmallIconSize.Width);
             tray.Text = "Fizz";
             menu.Renderer = new DarkMenuRenderer();
@@ -368,6 +369,7 @@ namespace Fizz
             Settings.Repair();
             ApplySettingsToWorkers();
             overlay.ResetCache(false);
+            overlay.SetShowInCapture(Settings.ShowInCapture);
             SaveSoon();
             if (!fromSettingsWindow && settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshFromApp();
         }
