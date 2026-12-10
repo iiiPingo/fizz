@@ -31,15 +31,27 @@ namespace Fizz
         {
             base.WndProc(ref m);
             // wheel / keys / programmatic scrolling all end up here
-            if (Rail != null && (m.Msg == 0x020A || m.Msg == 0x0100 || m.Msg == 0x0115 || m.Msg == 0x0197 || m.Msg == 0x0180 || m.Msg == 0x0184 || m.Msg == 0x0182)) Rail.Invalidate();
+            if (Rail != null && (m.Msg == 0x020A || m.Msg == 0x0100 || m.Msg == 0x0115 || m.Msg == 0x0197 || m.Msg == 0x0180 || m.Msg == 0x0184 || m.Msg == 0x0182)) Rail.Ping();
         }
+
+        SpringFloat scroll; // smooth momentum scrolling: the wheel sets a target row, the list glides there
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             int lines = Math.Max(1, SystemInformation.MouseWheelScrollLines);
-            TopIndex = Math.Max(0, TopIndex - Math.Sign(e.Delta) * lines);
-            if (Rail != null) Rail.Invalidate();
+            int maxTop = Math.Max(0, Items.Count - Math.Max(1, ClientSize.Height / Math.Max(1, ItemHeight)));
+            if (scroll == null)
+            {
+                scroll = new SpringFloat(this, TopIndex, 0.22f);
+                scroll.Changed += () => { int t = (int)Math.Round(scroll.Value); if (t != TopIndex && t >= 0) TopIndex = Math.Min(t, maxTopNow()); if (Rail != null) Rail.Ping(); };
+            }
+            if (!scroll.Active) scroll.Jump(TopIndex);
+            float target = Math.Max(0, Math.Min(maxTop, scroll.Target - Math.Sign(e.Delta) * lines));
+            scroll.SetTarget(target);
+            if (Rail != null) Rail.Ping();
         }
+
+        int maxTopNow() { return Math.Max(0, Items.Count - Math.Max(1, ClientSize.Height / Math.Max(1, ItemHeight))); }
 
         public DarkList(int itemHeight)
         {
@@ -147,10 +159,13 @@ namespace Fizz
         readonly FizzApp app;
         FizzSettings S { get { return app.Settings; } }
         readonly float k;
-        readonly Panel nav = new Panel(), body = new Panel(), footer = new Panel();
+        readonly Panel body = new Panel(), footer = new Panel();
+        readonly NavRail rail;
         readonly Dictionary<string, Panel> pages = new Dictionary<string, Panel>();
-        readonly List<Button> navButtons = new List<Button>();
         readonly Label status = new Label();
+        Button closeBtn;
+        Panel topLine;
+        Icon windowIcon;
         bool loading;
         SensorPickerForm picker;
 
@@ -181,70 +196,69 @@ namespace Fizz
         Label hkProblem;
         CheckBox startWin, summaryCheck, csvCheck, gameSummary;
         Segmented themePick;
+        SwatchRow appAccentRow;
+        CheckBox smoothUi;
         string currentPage = "Stats";
 
         int S96(float v) { return (int)Math.Round(v * k); }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.DarkTitleBar(this); }
 
-        public SettingsForm(FizzApp app) : this(app, "Stats") { }
+        public SettingsForm(FizzApp app) : this(app, "Stats", null) { }
 
-        public SettingsForm(FizzApp app, string startPage)
+        public SettingsForm(FizzApp app, string startPage) : this(app, startPage, null) { }
+
+        /// <param name="at">Where the window will sit (rebuilt after a theme, accent or monitor DPI change); null = centred.</param>
+        public SettingsForm(FizzApp app, string startPage, Point? at)
         {
             this.app = app;
-            using (var g = CreateGraphics()) k = g.DpiX / 96f;
+            k = DpiScaleAt(at);
             Text = "Fizz settings";
-            Icon = Theme.LoadIcon(32);
+            windowIcon = Surface.LogoIcon(32, Theme.Accent); // our own clone: clearing the logo cache can never break it
+            Icon = windowIcon;
             BackColor = Theme.Bg;
             ForeColor = Theme.Text;
             Font = Theme.Ui(10f);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = at.HasValue ? FormStartPosition.Manual : FormStartPosition.CenterScreen;
+            if (at.HasValue) Location = at.Value;
             ClientSize = new Size(S96(840), S96(576));
             AutoScaleMode = AutoScaleMode.None;
 
-            nav.SetBounds(0, 0, S96(176), S96(524)); nav.BackColor = Theme.Nav;
-            body.SetBounds(S96(176), 0, S96(664), S96(524)); body.BackColor = Theme.Bg;
-            footer.SetBounds(0, S96(524), S96(840), S96(52)); footer.BackColor = Theme.Nav;
-            Controls.AddRange(new Control[] { nav, body, footer });
+            rail = new NavRail(k, S.SidebarCollapsed) { Version = "2.0.0", Font = Font };
+            body.BackColor = Theme.Bg;
+            footer.BackColor = Theme.Nav;
+            footer.Paint += (s, e) => { if (!Theme.Hairline.IsEmpty) using (var pen = new Pen(Theme.Hairline)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
+            Controls.AddRange(new Control[] { rail, body, footer });
             if (!Theme.Hairline.IsEmpty)
             {
-                // OLED and Light: 1px lines under the title bar, beside the side menu and above the footer, so the parts stay apart
-                foreach (var r in new[] { new Rectangle(0, 0, S96(840), 1), new Rectangle(S96(176) - 1, 0, 1, S96(524)), new Rectangle(0, S96(524), S96(840), 1) })
-                {
-                    var line = new Panel { Bounds = r, BackColor = Theme.Hairline };
-                    Controls.Add(line);
-                    line.BringToFront();
-                }
+                // OLED and Light: a 1px hairline right under the title bar (y = 0), so the window's parts stay apart
+                topLine = new Panel { Bounds = new Rectangle(0, 0, ClientSize.Width, 1), BackColor = Theme.Hairline };
+                Controls.Add(topLine);
+                topLine.BringToFront();
             }
+            if (IsHandleCreated) Ui.DarkTitleBar(this); // the DPI check above may have created the window already
+            LayoutShell(rail.CurrentWidth);
 
-            var mark = new PictureBox { Image = Theme.LoadIcon(S96(28)).ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle(S96(18), S96(18), S96(28), S96(28)), BackColor = Color.Transparent };
-            var logo = new Label { Text = "Fizz", Font = Theme.UiTitle(15f), ForeColor = Theme.Text, AutoSize = true, Location = new Point(S96(52), S96(16)), BackColor = Color.Transparent };
-            nav.Controls.Add(mark);
-            nav.Controls.Add(logo);
-            if (IsHandleCreated) Ui.DarkTitleBar(this); // the DPI check above already created the window
-            BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildAdvancedPage();
-            int y = S96(70);
-            var glyphs = new[] { Theme.GStats, Theme.GLook, Theme.GGames, Theme.GAdvanced };
-            var names = new[] { "Stats", "Look", "Games", "Advanced" };
-            for (int i = 0; i < names.Length; i++)
-            {
-                string n = names[i];
-                var b = NavButton(n, glyphs[i], y);
-                b.Click += (s, e) => ShowPage(n);
-                nav.Controls.Add(b); navButtons.Add(b);
-                y += S96(42);
-            }
+            BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildAppearancePage(); BuildAdvancedPage();
+            rail.Add("Stats", Theme.GStats);
+            rail.Add("Overlay", Theme.GOverlay);
+            rail.Add("Games", Theme.GGames);
+            rail.Add("Appearance", Theme.GLook);
+            rail.Add("Advanced", Theme.GAdvanced);
+            rail.Picked += n => ShowPage(n, true);
+            rail.CollapsedChanged += c => { S.SidebarCollapsed = c; Changed(); };
+            rail.WidthChanged += LayoutShell;
 
-            status.SetBounds(S96(18), S96(8), S96(700), S96(36));
             status.ForeColor = Theme.Sub;
             status.TextAlign = ContentAlignment.MiddleLeft;
             status.UseMnemonic = false;
             footer.Controls.Add(status);
-            var close = Btn("Close", S96(736), S96(11), S96(88));
-            close.Click += (s, e) => Close();
-            footer.Controls.Add(close);
+            closeBtn = Btn("Close", 0, S96(11), S96(88));
+            closeBtn.Click += (s, e) => Close();
+            footer.Controls.Add(closeBtn);
+            LayoutShell(rail.CurrentWidth);
 
             var tick = new Timer { Interval = 1000 };
             tick.Tick += (s, e) => UpdateStatus();
@@ -252,20 +266,74 @@ namespace Fizz
             FormClosed += (s, e) => { tick.Dispose(); if (picker != null && !picker.IsDisposed) picker.Close(); };
 
             RefreshFromApp();
-            ShowPage(pages.ContainsKey(startPage ?? "") ? startPage : "Stats");
+            ShowPage(pages.ContainsKey(startPage ?? "") ? startPage : "Stats", false);
             TextInputs.AttachAll(this); // Ctrl+Backspace / Ctrl+Delete / Ctrl+A / multi-step undo in every text box
         }
 
-        // ---------- small control factories ----------
-
-        Button NavButton(string text, string glyph, int y)
+        /// <summary>DPI scale (1 = 96 dpi) of the monitor the window will open on.</summary>
+        float DpiScaleAt(Point? at)
         {
-            return new RoundButton
+            if (at.HasValue)
             {
-                Text = text, Glyph = glyph, NavStyle = true, ForeColor = Theme.Sub, BackColor = Theme.Nav, Font = Theme.Ui(10.5f),
-                Bounds = new Rectangle(S96(10), y, S96(156), S96(38)), Tag = text
-            };
+                try
+                {
+                    uint dx, dy;
+                    IntPtr mon = Native.MonitorFromPoint(new Native.POINT(at.Value.X + 40, at.Value.Y + 40), Native.MONITOR_DEFAULTTONEAREST);
+                    if (Native.GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx >= 48) return dx / 96f;
+                }
+                catch { }
+            }
+            using (var g = CreateGraphics()) return g.DpiX / 96f;
         }
+
+        /// <summary>Side menu is <paramref name="navW"/> wide: the pages and footer take the rest (runs every animation step).</summary>
+        void LayoutShell(int navW)
+        {
+            int w = ClientSize.Width, h = ClientSize.Height, fh = S96(52);
+            SuspendLayout();
+            rail.SetBounds(0, 0, navW, h);
+            body.SetBounds(navW, 0, Math.Max(1, w - navW), h - fh);
+            footer.SetBounds(navW, h - fh, Math.Max(1, w - navW), fh);
+            foreach (var p in pages.Values) p.Size = body.Size;
+            if (closeBtn != null) closeBtn.Left = footer.Width - closeBtn.Width - S96(16);
+            status.SetBounds(S96(18), S96(8), Math.Max(10, footer.Width - S96(140)), S96(36));
+            if (topLine != null) topLine.BringToFront();
+            ResumeLayout(false);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            base.OnFormClosed(e);
+            if (windowIcon != null) { Icon = null; windowIcon.Dispose(); windowIcon = null; }
+        }
+
+        /// <summary>
+        /// Moved to a monitor with a different scale (WM_DPICHANGED): take Windows' suggested size, then rebuild the window at
+        /// the new DPI in the same place on the same page, so text and controls stay crisp.
+        /// </summary>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_DPICHANGED)
+            {
+                try
+                {
+                    var r = (Native.RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Native.RECT));
+                    Native.SetWindowPos(Handle, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                    float newK = (m.WParam.ToInt64() & 0xFFFF) / 96f;
+                    if (Visible && Math.Abs(newK - k) > 0.01f)
+                    {
+                        var at = new Point(r.Left, r.Top);
+                        string page = currentPage;
+                        BeginInvoke(new Action(() => app.RebuildSettings(page, at)));
+                    }
+                }
+                catch (Exception ex) { Log.Error("Settings.DpiChanged", ex); }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        // ---------- small control factories ----------
 
         Button Btn(string text, int x, int y, int w)
         {
@@ -339,14 +407,40 @@ namespace Fizz
             return p;
         }
 
-        void ShowPage(string name)
+        void ShowPage(string name, bool animate)
         {
+            Panel next, old;
+            if (!pages.TryGetValue(name, out next)) return;
+            pages.TryGetValue(currentPage, out old);
             currentPage = name;
-            foreach (var kv in pages) kv.Value.Visible = kv.Key == name;
-            foreach (var b in navButtons)
+            rail.Select(name, animate);
+            bool fade = animate && Motion.Enabled && old != null && old != next && old.Visible && Visible && IsHandleCreated && body.Width > 1 && body.Height > 1;
+            Bitmap from = null, to = null;
+            if (fade)
             {
-                var rb = b as RoundButton;
-                if (rb != null) { rb.Selected = (string)b.Tag == name; rb.Invalidate(); }
+                try
+                {
+                    from = new Bitmap(body.Width, body.Height);
+                    old.DrawToBitmap(from, new Rectangle(0, 0, body.Width, body.Height));
+                }
+                catch { if (from != null) from.Dispose(); from = null; }
+            }
+            foreach (var kv in pages) kv.Value.Visible = kv.Key == name;
+            if (from == null) return;
+            try
+            {
+                to = new Bitmap(body.Width, body.Height);
+                next.DrawToBitmap(to, new Rectangle(0, 0, body.Width, body.Height));
+                var cover = new FadeCover(from, to) { Bounds = new Rectangle(0, 0, body.Width, body.Height) };
+                body.Controls.Add(cover);
+                cover.BringToFront();
+                cover.Run();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Settings.Fade", ex);
+                from.Dispose();
+                if (to != null) to.Dispose();
             }
         }
 
@@ -428,7 +522,7 @@ namespace Fizz
                 opacityVal.Text = pr.Opacity + "%";
                 bgCheck.Checked = pr.Background;
                 Color c; FizzSettings.TryColor(pr.Accent, out c);
-                accentRow.Value = c.IsEmpty ? Theme.Accent : c;
+                accentRow.Value = c.IsEmpty ? Theme.DefaultAccent : c;
                 lookFor.Text = "Look of preset \"" + pr.Name + "\"";
             }
             finally { loading = false; }
@@ -577,7 +671,7 @@ namespace Fizz
 
         void BuildLookPage()
         {
-            var p = Page("Look");
+            var p = Page("Overlay");
             lookFor = Lbl(p, "", S96(24), S96(52), Theme.Dim);
             int x = S96(24), x2 = S96(160), y = S96(84);
             Lbl(p, "Layout", x, y + 4);
@@ -812,6 +906,41 @@ namespace Fizz
             finally { loading = was; }
         }
 
+        // ================= Appearance =================
+
+        /// <summary>How the settings window and tray menu look (the overlay keeps its own look, on the Overlay page).</summary>
+        void BuildAppearancePage()
+        {
+            var p = Page("Appearance");
+            int x = S96(24), x2 = S96(150), y = S96(60);
+            Lbl(p, "The settings window and tray menu. The overlay has its own colours on the Overlay page.", x, y, Theme.Dim);
+
+            y += S96(40);
+            Lbl(p, "Theme", x, y + 7, Theme.Text);
+            themePick = new Segmented("Dark", "OLED", "Light") { Bounds = new Rectangle(x2, y, S96(276), S96(34)), Font = Font };
+            themePick.Index = (int)Theme.Mode;
+            themePick.Picked += i => BeginInvoke(new Action(() => app.ThemeChanged((ThemeMode)i, currentPage, Location)));
+            p.Controls.Add(themePick);
+
+            y += S96(56);
+            Lbl(p, "Accent", x, y + 8, Theme.Text);
+            appAccentRow = new SwatchRow { Location = new Point(x2 - S96(6), y - S96(2)), Height = S96(36), BackColor = Theme.Bg };
+            appAccentRow.Width = appAccentRow.PreferredWidth;
+            appAccentRow.Value = Theme.Accent;
+            appAccentRow.Picked += (s, e) => { var c = appAccentRow.Value; BeginInvoke(new Action(() => app.AppAccentChanged(c, currentPage, Location))); };
+            p.Controls.Add(appAccentRow);
+            Lbl(p, "The last circle opens a custom colour picker.", x2, y + S96(40), Theme.Dim);
+
+            y += S96(84);
+            smoothUi = Chk(p, "Smooth UI (animations in this window)", x, y, (s, e) => app.SmoothUiChanged(smoothUi.Checked));
+            Lbl(p, "Turned off automatically when Windows' \"Animation effects\" is off.", x + S96(44), y + S96(28), Theme.Dim);
+
+            // the in-app logo follows the accent (drawn at 4x and scaled down, so it stays crisp at any size)
+            y += S96(78);
+            var card = new LogoCard(k) { Bounds = new Rectangle(x, y, S96(400), S96(92)), BackColor = Theme.Bg, Font = Font };
+            p.Controls.Add(card);
+        }
+
         // ================= Advanced =================
 
         void BuildAdvancedPage()
@@ -862,15 +991,6 @@ namespace Fizz
                 picker.Activate();
             };
             p.Controls.Add(pick);
-
-            // how this window and the tray menu look (the overlay keeps its own look, set on the Look page)
-            y += S96(50);
-            Lbl(p, "App theme", x, y + 7, Theme.Text);
-            themePick = new Segmented("Dark", "OLED", "Light") { Bounds = new Rectangle(x2 - S96(40), y, S96(276), S96(34)), Font = Font };
-            themePick.Index = (int)Theme.Mode;
-            themePick.Picked += i => BeginInvoke(new Action(() => app.ThemeChanged((ThemeMode)i, currentPage, Location)));
-            p.Controls.Add(themePick);
-            Lbl(p, "Settings window and tray menu", themePick.Right + S96(12), y + 7, Theme.Dim);
         }
 
         static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };
@@ -936,6 +1056,7 @@ namespace Fizz
                 startWin.Checked = S.StartWithWindows;
                 summaryCheck.Checked = S.SessionSummary;
                 csvCheck.Checked = S.CsvLog;
+                smoothUi.Checked = S.SmoothUi;
             }
             finally { loading = false; }
             LoadPresetIntoUi();
@@ -956,6 +1077,51 @@ namespace Fizz
                 status.ForeColor = Theme.Warn;
                 status.Text = "Missing: " + string.Join("; ", miss) + ".";
             }
+        }
+    }
+
+    /// <summary>A small card with the accent-coloured Fizz logo and the version.</summary>
+    internal sealed class LogoCard : Control
+    {
+        readonly float k;
+        Bitmap logo;
+        Color logoColor;
+        Font big, small;
+        public LogoCard(float scale)
+        {
+            k = scale;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+        int S(float v) { return (int)Math.Round(v * k); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+            Surface.Card(g, new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), S(10), Theme.Card);
+            int size = Height - S(28);
+            if (logo == null || logoColor != Theme.Accent || logo.Width != size)
+            {
+                if (logo != null) logo.Dispose();
+                logo = Surface.Logo(size, Theme.Accent);
+                logoColor = Theme.Accent;
+            }
+            g.DrawImageUnscaled(logo, S(14), S(14));
+            if (big == null) { big = Theme.UiTitle(15f); small = Theme.Ui(9.5f); }
+            int tx = S(14) + size + S(14);
+            TextRenderer.DrawText(g, "Fizz 2.0.0", big, new Point(tx, S(18)), Theme.Text, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "A minimal in-game overlay. No hooks, nothing injected.", small, new Point(tx, S(52)), Theme.Sub, TextFormatFlags.NoPadding);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (logo != null) logo.Dispose();
+                if (big != null) big.Dispose();
+                if (small != null) small.Dispose();
+                logo = null; big = small = null;
+            }
+            base.Dispose(disposing);
         }
     }
 

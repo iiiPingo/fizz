@@ -122,6 +122,9 @@ namespace Fizz
         {
             Settings = FizzSettings.Load();
             Theme.SetMode(Theme.ParseMode(Settings.UiTheme));
+            Color appAccent;
+            Theme.SetAccent(FizzSettings.TryColor(Settings.AppAccent, out appAccent) ? appAccent : Theme.DefaultAccent);
+            ApplyMotion();
             PresentMon = new PresentMonService(Frames);
             for (int i = 0; i < valueKeys.Length; i++) valueKeys[i] = long.MinValue;
             for (int i = 0; i < Stats.All.Length; i++) { templates[i, 1] = Stats.All[i].Template; templates[i, 0] = StripUnit(Stats.All[i].Template); }
@@ -330,6 +333,7 @@ namespace Fizz
 
         public void OpenSettings()
         {
+            ApplyMotion(); // picks up a change to Windows' animation setting
             if (settingsForm == null || settingsForm.IsDisposed)
             {
                 try { settingsForm = new SettingsForm(this); }
@@ -351,19 +355,43 @@ namespace Fizz
         /// <summary>
         /// A new theme from the settings window: save it, then rebuild that window in the same place on the same page
         /// (its controls take their colours when they are made). The tray menu paints from Theme, so it just follows.
+        /// No restart needed.
         /// </summary>
         public void ThemeChanged(ThemeMode m, string page, Point where)
         {
             Theme.SetMode(m);
             Settings.UiTheme = Theme.ModeName(m);
             SaveSoon();
+            RebuildSettings(page, where);
+        }
+
+        /// <summary>A new app accent (preset or custom): applied live, like the theme.</summary>
+        public void AppAccentChanged(Color c, string page, Point where)
+        {
+            Theme.SetAccent(c);
+            Settings.AppAccent = Theme.Hex(Theme.Accent);
+            SaveSoon();
+            RebuildSettings(page, where);
+        }
+
+        public void SmoothUiChanged(bool on)
+        {
+            Settings.SmoothUi = on;
+            ApplyMotion();
+            SaveSoon();
+        }
+
+        /// <summary>Animations run only when Smooth UI is on and Windows' own animation effects are on.</summary>
+        void ApplyMotion() { Motion.Enabled = Settings.SmoothUi && Motion.SystemAnimationsOn(); }
+
+        /// <summary>Replaces the settings window with a fresh one at <paramref name="where"/> (theme, accent or DPI change).</summary>
+        public void RebuildSettings(string page, Point where)
+        {
             var old = settingsForm;
             if (old == null || old.IsDisposed) return;
             SettingsForm fresh;
-            try { fresh = new SettingsForm(this, page); }
-            catch (Exception ex) { Log.Error("ThemeChanged", ex); return; }
-            fresh.StartPosition = FormStartPosition.Manual;
-            fresh.Location = where;
+            try { fresh = new SettingsForm(this, page, where); }
+            catch (Exception ex) { Log.Error("RebuildSettings", ex); return; }
             fresh.FormClosed += (s, e) => { if (settingsForm == fresh) settingsForm = null; Settings.Save(); };
             settingsForm = fresh;
             fresh.Show();
@@ -661,7 +689,7 @@ namespace Fizz
             content.FontPt = p.FontSize;
             content.Opacity = p.Opacity;
             Color accent;
-            content.Accent = FizzSettings.TryColor(p.Accent, out accent) ? accent : Theme.Accent;
+            content.Accent = FizzSettings.TryColor(p.Accent, out accent) ? accent : Theme.DefaultAccent;
             content.Corner = Settings.Corner;
             content.Margin = Settings.Margin;
 

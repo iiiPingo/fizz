@@ -39,8 +39,16 @@ namespace Fizz
         public static Color Warn { get { return p.Warn; } }
         public static Color Red { get { return p.Red; } }
         public static Color Hairline { get { return p.Hairline; } } // empty on Dark
+        public static Color TopRim { get { return p.TopRim; } }     // Light: the bright 1px rim along the top of raised cards
 
-        public static readonly Color Accent = Color.FromArgb(255, 92, 158);
+        /// <summary>Fizz Pink, the default app accent.</summary>
+        public static readonly Color DefaultAccent = Color.FromArgb(255, 92, 158);
+        static Color accent = DefaultAccent;
+
+        /// <summary>The app accent (settings window and tray menu). Pick one of <see cref="Swatches"/> or any custom colour.</summary>
+        public static Color Accent { get { return accent; } }
+
+        public static void SetAccent(Color c) { accent = c.IsEmpty ? DefaultAccent : Color.FromArgb(255, c.R, c.G, c.B); }
         public static Color AccentDark { get { return IsLight ? Mix(Accent, Color.White, 0.55f) : Color.FromArgb(120, 38, 78); } }
         // accent used as text or a thin glyph: darker on Light so it stays readable on white
         public static Color AccentText { get { return IsLight ? Mix(Accent, Color.Black, 0.3f) : Accent; } }
@@ -107,6 +115,7 @@ namespace Fizz
 
         // Segoe Fluent Icons / MDL2 glyphs
         public const string GStats = "\uE9D9", GLook = "\uE790", GGames = "\uE7FC", GAdvanced = "\uE713", GUp = "\uE70E", GDown = "\uE70D", GCheck = "\uE73E";
+        public const string GOverlay = "\uE7F4", GSessions = "\uE81C", GSensors = "\uE950";
 
         public static bool Win11 { get { return Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22000; } }
 
@@ -134,46 +143,47 @@ namespace Fizz
         }
     }
 
-    /// <summary>One theme's colours. Dark is exactly Fizz's old palette; OLED and Light match Minibar's.</summary>
+    /// <summary>One theme's colours (Fizz 2.0 tokens): Dark (default), OLED (pure black) and Light (warm sand).</summary>
     internal sealed class Palette
     {
         public ThemeMode Mode;
         public Color Bg, Panel, Card, Hover, Selected, Border, Text, Sub, Dim, Nav, NavSelected, NavHover,
-            Edge, EdgeHover, HostEdge, NumEdge, NumDivider, Thumb, Warn, Red, Hairline;
+            Edge, EdgeHover, HostEdge, NumEdge, NumDivider, Thumb, Warn, Red, Hairline, TopRim;
 
         static Color G(int v) { return Color.FromArgb(v, v, v); }
         static Color H(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
 
+        // Dark: #202020 canvas, #1B1B1B side menu, #2D2D2D cards
         public static readonly Palette Dark = new Palette
         {
             Mode = ThemeMode.Dark,
-            Bg = G(32), Panel = G(40), Card = G(46), Hover = G(58), Selected = G(70), Border = G(64),
-            Text = G(242), Sub = G(165), Dim = G(115), Nav = G(27), NavSelected = G(45), NavHover = G(36),
+            Bg = H(0x202020), Panel = H(0x282828), Card = H(0x2D2D2D), Hover = H(0x3A3A3A), Selected = H(0x464646), Border = H(0x3E3E3E),
+            Text = H(0xF2F2F2), Sub = H(0xAAAAAA), Dim = H(0x787878), Nav = H(0x1B1B1B), NavSelected = H(0x2D2D2D), NavHover = H(0x242424),
             Edge = Color.FromArgb(38, 255, 255, 255), EdgeHover = Color.FromArgb(70, 255, 255, 255),
-            HostEdge = G(58), NumEdge = G(78), NumDivider = G(70), Thumb = G(95),
-            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = Color.Empty,
+            HostEdge = H(0x3A3A3A), NumEdge = H(0x4E4E4E), NumDivider = H(0x464646), Thumb = H(0x5F5F5F),
+            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = Color.Empty, TopRim = Color.Empty,
         };
 
-        // Discord Onyx style: pure black canvas, near-black raised surfaces, #1F1F24 hairlines
+        // OLED: pure black canvas and side menu, #131316 cards, #1F1F24 hairlines
         public static readonly Palette Oled = new Palette
         {
             Mode = ThemeMode.Oled,
-            Bg = H(0x000000), Panel = H(0x0D0D10), Card = H(0x131316), Hover = H(0x1A1A1E), Selected = H(0x26262C), Border = H(0x1F1F24),
-            Text = G(242), Sub = G(170), Dim = G(120), Nav = H(0x000000), NavSelected = H(0x131316), NavHover = H(0x0D0D10),
+            Bg = H(0x000000), Panel = H(0x0D0D10), Card = H(0x131316), Hover = H(0x202026), Selected = H(0x2A2A31), Border = H(0x1F1F24),
+            Text = H(0xF2F2F2), Sub = G(170), Dim = G(120), Nav = H(0x000000), NavSelected = H(0x131316), NavHover = H(0x0D0D10),
             Edge = H(0x1F1F24), EdgeHover = H(0x2C2C33),
             HostEdge = H(0x1F1F24), NumEdge = H(0x2C2C33), NumDivider = H(0x1F1F24), Thumb = H(0x3A3A42),
-            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = H(0x1F1F24),
+            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = H(0x1F1F24), TopRim = Color.Empty,
         };
 
-        // Windows 11 Fluent light: #F3F3F3 canvas, white raised surfaces, #E0E0E0 hairlines, #1B1B1B / #5C5C5C text
+        // Light (warm sand): #EAE5DC canvas, #E2DCD1 side menu, #F4F0E8 cards with a #FCF9F4 top rim, #1E1B18 / #6B6359 text
         public static readonly Palette Light = new Palette
         {
             Mode = ThemeMode.Light,
-            Bg = H(0xF3F3F3), Panel = H(0xFFFFFF), Card = H(0xFFFFFF), Hover = H(0xF0F0F0), Selected = H(0xE5E5E5), Border = H(0xE0E0E0),
-            Text = H(0x1B1B1B), Sub = H(0x5C5C5C), Dim = H(0x8A8A8A), Nav = H(0xEBEBEB), NavSelected = H(0xFFFFFF), NavHover = H(0xF5F5F5),
-            Edge = H(0xE0E0E0), EdgeHover = H(0xC8C8C8),
-            HostEdge = H(0xE0E0E0), NumEdge = H(0xD0D0D0), NumDivider = H(0xE5E5E5), Thumb = H(0xB0B0B0),
-            Warn = H(0x9D5D00), Red = H(0xC42B1C), Hairline = H(0xE0E0E0),
+            Bg = H(0xEAE5DC), Panel = H(0xF4F0E8), Card = H(0xF4F0E8), Hover = H(0xEFEAE0), Selected = H(0xE2DBCE), Border = H(0xD6CFC3),
+            Text = H(0x1E1B18), Sub = H(0x6B6359), Dim = H(0x8F867A), Nav = H(0xE2DCD1), NavSelected = H(0xF4F0E8), NavHover = H(0xE8E2D8),
+            Edge = H(0xD6CFC3), EdgeHover = H(0xC2B9AB),
+            HostEdge = H(0xD6CFC3), NumEdge = H(0xC9C1B4), NumDivider = H(0xDDD6CA), Thumb = H(0xB3AA9C),
+            Warn = H(0x9D5D00), Red = H(0xC42B1C), Hairline = H(0xD6CFC3), TopRim = H(0xFCF9F4),
         };
 
         public static Palette For(ThemeMode m) { return m == ThemeMode.Oled ? Oled : m == ThemeMode.Light ? Light : Dark; }
@@ -237,11 +247,30 @@ namespace Fizz
 
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-        /// <summary>Rounded popup corners (Windows 11; ignored on 10).</summary>
+        /// <summary>Rounded popup corners and a theme-coloured 1px border (Windows 11; ignored on 10).</summary>
         static void RoundPopup(ToolStrip ts)
         {
             if (!(ts is ToolStripDropDown) || !ts.IsHandleCreated || !Theme.Win11) return;
-            try { int round = 2; DwmSetWindowAttribute(ts.Handle, 33, ref round, 4); } catch { } // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND
+            try
+            {
+                int round = 2; DwmSetWindowAttribute(ts.Handle, 33, ref round, 4);   // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND
+                int border = Theme.ColorRef(Theme.Border); DwmSetWindowAttribute(ts.Handle, 34, ref border, 4); // DWMWA_BORDER_COLOR
+            }
+            catch { }
+        }
+
+        /// <summary>Per-menu state for the hover pill that glides from row to row.</summary>
+        sealed class Glide { public SpringFloat Y; public ToolStripItem Hot; }
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<ToolStrip, Glide> glides = new System.Runtime.CompilerServices.ConditionalWeakTable<ToolStrip, Glide>();
+
+        Glide GlideFor(ToolStrip strip)
+        {
+            Glide gl;
+            if (glides.TryGetValue(strip, out gl)) return gl;
+            gl = new Glide { Y = new SpringFloat(strip, 0, 0.16f) };
+            gl.Y.Changed += () => { if (!strip.IsDisposed) strip.Invalidate(); };
+            glides.Add(strip, gl);
+            return gl;
         }
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
@@ -261,10 +290,25 @@ namespace Fizz
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
-            if (!e.Item.Selected || !e.Item.Enabled) return;
+            var strip = e.ToolStrip;
+            if (strip == null) return;
+            ToolStripItem hot = null;
+            foreach (ToolStripItem it in strip.Items)
+                if (it.Selected && it.Enabled && !(it is ToolStripSeparator)) { hot = it; break; }
+            var gl = GlideFor(strip);
+            if (hot != gl.Hot)
+            {
+                // the first hover after opening lands at once; after that the pill glides to the new row
+                if (hot != null && gl.Hot != null && strip.Visible) gl.Y.SetTarget(hot.Bounds.Y);
+                else if (hot != null) gl.Y.Jump(hot.Bounds.Y);
+                gl.Hot = hot;
+            }
+            if (hot == null) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            var r = new RectangleF(4, 1, e.Item.Width - 8, e.Item.Height - 2);
-            Ui.Fill(e.Graphics, r, e.Item.Pressed ? Theme.Selected : Theme.Hover, 4);
+            // drawn in this row's coordinates; each row paints its own slice of the pill while it moves
+            var r = new RectangleF(4, gl.Y.Value - e.Item.Bounds.Y + 1, e.Item.Width - 8, hot.Height - 2);
+            if (r.Bottom <= 0 || r.Top >= e.Item.Height) return;
+            Ui.Fill(e.Graphics, r, hot.Pressed ? Theme.Selected : Theme.Hover, 4);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)

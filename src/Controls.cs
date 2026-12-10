@@ -40,13 +40,13 @@ namespace Fizz
             try
             {
                 int on = Theme.IsLight ? 0 : 1;
-                if (DwmSetWindowAttribute(f.Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(f.Handle, 19, ref on, 4);
+                if (DwmSetWindowAttribute(f.Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(f.Handle, 19, ref on, 4); // DWMWA_USE_IMMERSIVE_DARK_MODE
                 int caption = Theme.ColorRef(Theme.Nav);
                 DwmSetWindowAttribute(f.Handle, 35, ref caption, 4); // DWMWA_CAPTION_COLOR (Win11)
-                // OLED: #1F1F24 window outline so the black window's edge shows (like Discord); Light: soft grey; Dark: system default
-                int border = Theme.Mode == ThemeMode.Oled ? Theme.ColorRef(Theme.Hairline) : Theme.IsLight ? 0x00E0E0E0 : unchecked((int)0xFFFFFFFF);
+                // OLED: #1F1F24 window outline so the black window's edge shows (like Discord); Light: the sand border; Dark: system default
+                int border = Theme.Mode == ThemeMode.Oled ? Theme.ColorRef(Theme.Hairline) : Theme.IsLight ? Theme.ColorRef(Theme.Border) : unchecked((int)0xFFFFFFFF);
                 DwmSetWindowAttribute(f.Handle, 34, ref border, 4); // DWMWA_BORDER_COLOR
-                int text = Theme.IsLight ? 0x001B1B1B : unchecked((int)0xFFFFFFFF);
+                int text = Theme.IsLight ? Theme.ColorRef(Theme.Text) : unchecked((int)0xFFFFFFFF);
                 DwmSetWindowAttribute(f.Handle, 36, ref text, 4); // DWMWA_TEXT_COLOR: dark on Light, default otherwise
             }
             catch { }
@@ -89,7 +89,9 @@ namespace Fizz
         public string Glyph;          // optional Segoe Fluent Icons glyph (nav buttons, arrow buttons)
         public bool Flat;             // no outline or fill until hovered (the − / + inside number boxes)
         public char Sign;             // '-' or '+': drawn as lines, exactly centred (font glyphs sit off-centre)
+        public bool Primary;          // accent-filled main action (white text)
         Font glyphFont;
+        SpringFloat press;            // tactile press bounce: 1 = resting, ~0.95 = pressed
 
         public RoundButton()
         {
@@ -100,9 +102,23 @@ namespace Fizz
         }
 
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = down = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
-        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = down = false; Press(1f); Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; if (e.Button == MouseButtons.Left) Press(0.94f); Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Press(1f); Invalidate(); base.OnMouseUp(e); }
+
+        void Press(float target)
+        {
+            if (NavStyle || Flat) return;
+            if (press == null)
+            {
+                if (target == 1f) return;
+                press = new SpringFloat(this, 1f, 0.16f);
+                press.Changed += Invalidate;
+            }
+            press.SetTarget(target);
+        }
+
+        float PressScale { get { return press == null ? 1f : press.Value; } }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -110,6 +126,8 @@ namespace Fizz
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var bg = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(bg, ClientRectangle);
             var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            float ps = PressScale;
+            if (ps < 0.999f) r.Inflate(-(1 - ps) * Width / 2f, -(1 - ps) * Height / 2f);
             float rad = Height * 0.28f;
             Color navBg = Parent != null ? Parent.BackColor : Theme.Nav;
             Color fill = NavStyle ? (Selected ? Theme.NavSelected : hover ? Theme.NavHover : navBg)
@@ -119,15 +137,23 @@ namespace Fizz
             {
                 if (hover || down) Ui.Fill(g, new RectangleF(2, 2, Width - 4, Height - 4), down ? Theme.Selected : Theme.Hover, Math.Min(6, Height * 0.25f));
             }
-            else
+            else if (Primary)
+            {
+                Surface.PrimaryButton(g, r, Enabled ? Theme.Accent : Theme.AccentDark, hover, down, rad);
+            }
+            else if (NavStyle)
             {
                 Ui.Fill(g, r, fill, rad);
-                if (!NavStyle) Ui.Stroke(g, r, hover ? Theme.EdgeHover : Theme.Edge, rad);
-                else if (Selected && !Theme.Hairline.IsEmpty) Ui.Stroke(g, r, Theme.Hairline, rad);
+                if (Selected && !Theme.Hairline.IsEmpty) Ui.Stroke(g, r, Theme.Hairline, rad);
+            }
+            else
+            {
+                Surface.Card(g, r, rad, fill); // sheen + top catch-light on Dark / OLED, top rim on Light
+                if (hover) Ui.Stroke(g, r, Theme.EdgeHover, rad);
             }
             if (NavStyle && Selected)
                 Ui.Fill(g, new RectangleF(2, Height * 0.3f, 3, Height * 0.4f), Theme.Accent, 1.5f);
-            Color fg = !Enabled ? Theme.Dim : NavStyle && Selected ? Theme.Text : ForeColor;
+            Color fg = !Enabled ? Theme.Dim : NavStyle && Selected ? Theme.Text : Primary ? Color.White : ForeColor;
             if (Sign == '-' || Sign == '+')
             {
                 float cx = Width / 2f, cy = Height / 2f, k = (float)Math.Round(Math.Max(4f, Height * 0.2f));
@@ -177,7 +203,17 @@ namespace Fizz
             Width = (int)(height * 1.9f) + 10 + TextRenderer.MeasureText(Text, Font).Width + 4;
         }
 
-        protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+        TweenFloat knob; // 0 = off, 1 = on (slides)
+
+        float KnobPos { get { return knob == null ? (Checked ? 1f : 0f) : knob.Value; } }
+
+        protected override void OnCheckedChanged(EventArgs e)
+        {
+            if (knob == null) { knob = new TweenFloat(this, Checked ? 0f : 1f, 160, TweenFloat.CubicOut); knob.Changed += Invalidate; }
+            if (IsHandleCreated && Visible) knob.Start(Checked ? 1f : 0f); else { knob.Start(Checked ? 1f : 0f); knob.Snap(); }
+            Invalidate();
+            base.OnCheckedChanged(e);
+        }
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -188,10 +224,11 @@ namespace Fizz
             float h = Height * 0.62f, w = h * 1.85f, y = (Height - h) / 2f;
             var track = new RectangleF(1, y, w, h);
             Color on = Enabled ? Theme.Accent : Theme.AccentDark;
-            Ui.Fill(g, track, Checked ? on : Theme.Card, h / 2);
-            if (!Checked) Ui.Stroke(g, track, Theme.Dim, h / 2);
-            float k = h - 6, kx = Checked ? track.Right - k - 3 : track.X + 3;
-            using (var b = new SolidBrush(Checked ? Color.White : Theme.Sub)) g.FillEllipse(b, kx, y + 3, k, k);
+            float t = Math.Max(0f, Math.Min(1f, KnobPos));
+            Ui.Fill(g, track, Theme.Mix(Theme.Card, on, t), h / 2);
+            if (t < 1f) Ui.Stroke(g, track, Color.FromArgb((int)(255 * (1 - t)), Theme.Dim), h / 2);
+            float k = h - 6, kx = track.X + 3 + (track.Width - k - 6) * t;
+            using (var b = new SolidBrush(Theme.Mix(Theme.Sub, Color.White, t))) g.FillEllipse(b, kx, y + 3, k, k);
             var tr = new Rectangle((int)(w + 10), 0, Width - (int)(w + 10), Height);
             TextRenderer.DrawText(g, Text, Font, tr, Enabled ? Theme.Text : Theme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         }
@@ -274,8 +311,9 @@ namespace Fizz
     internal sealed class SwatchRow : Control
     {
         Color value = Theme.Accent;
-        int hover = -1;
+        int hover = -1, grown = -1;
         Font iconFont;
+        SpringFloat grow; // hover-scaling swatch
         public event EventHandler Picked;
 
         public SwatchRow()
@@ -318,9 +356,10 @@ namespace Fizz
                 bool custom = i == CustomIndex;
                 Color col = custom ? (IsPreset ? Theme.Card : value) : Theme.Swatches[i];
                 bool sel = custom ? !IsPreset : Theme.Swatches[i].ToArgb() == value.ToArgb();
-                if (sel || i == hover) Disc(g, center, 15 * k, sel ? Theme.Text : Theme.Border);
-                Disc(g, center, 13 * k, bg);
-                Disc(g, center, 11 * k, col);
+                float big = i == grown && grow != null ? 1f + 0.14f * grow.Value : 1f;
+                if (sel || i == hover) Disc(g, center, 15 * k * Math.Min(big, 1.06f), sel ? Theme.Text : Theme.Border);
+                Disc(g, center, 13 * k * Math.Min(big, 1.06f), bg);
+                Disc(g, center, 11 * k * big, col);
                 if (custom && IsPreset)
                 {
                     if (iconFont == null) iconFont = new Font(Theme.IconFont, 10f * k);
@@ -329,18 +368,29 @@ namespace Fizz
             }
         }
 
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); int h = Hit(e.Location); if (h != hover) { hover = h; Invalidate(); } }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+        void Hover(int h)
+        {
+            if (h == hover) return;
+            hover = h;
+            if (grow == null) { grow = new SpringFloat(this, 0f, 0.14f); grow.Changed += Invalidate; }
+            if (h >= 0) { grown = h; grow.Jump(0f); grow.SetTarget(1f); }
+            else grow.SetTarget(0f);
+            Invalidate();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hover(Hit(e.Location)); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hover(-1); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
             int h = Hit(e.Location);
             if (h < 0 || e.Button != MouseButtons.Left) return;
             if (h < CustomIndex) { Value = Theme.Swatches[h]; Fire(); return; }
-            using (var dlg = new ColorDialog { Color = value, FullOpen = true, AnyColor = true })
+            // our own dark colour picker (never the white Windows colour dialog)
+            using (var dlg = new ColorPickerForm(value))
             {
                 if (dlg.ShowDialog(FindForm()) != DialogResult.OK) return;
-                Value = dlg.Color;
+                Value = dlg.Value;
                 Fire();
             }
         }
@@ -359,6 +409,7 @@ namespace Fizz
     {
         public readonly string[] Items;
         int index, hover = -1;
+        SpringFloat glide; // where the raised part sits, in cells (glides between them)
         public event Action<int> Picked;
 
         public Segmented(params string[] items)
@@ -372,7 +423,15 @@ namespace Fizz
         public int Index
         {
             get { return index; }
-            set { value = Math.Max(0, Math.Min(Items.Length - 1, value)); if (index != value) { index = value; Invalidate(); } }
+            set
+            {
+                value = Math.Max(0, Math.Min(Items.Length - 1, value));
+                if (index == value) return;
+                index = value;
+                if (glide == null) { glide = new SpringFloat(this, value, 0.2f); glide.Changed += Invalidate; }
+                if (IsHandleCreated && Visible) glide.SetTarget(value); else glide.Jump(value);
+                Invalidate();
+            }
         }
 
         int Pad { get { return Math.Max(3, Height / 9); } }
@@ -412,17 +471,18 @@ namespace Fizz
             var track = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
             Ui.Fill(g, track, Theme.IsLight ? Theme.Hover : Theme.Nav, rad);
             Ui.Stroke(g, track, Focused ? Theme.Sub : Theme.Border, rad);
+            // the raised part glides to the picked cell
+            float at = glide != null ? glide.Value : index;
+            var c0 = Cell(0);
+            var sc = new RectangleF(c0.X + at * c0.Width, c0.Y, c0.Width, c0.Height);
+            for (int i = 0; i < Items.Length; i++)
+                if (i == hover && i != index) Ui.Fill(g, Cell(i), Theme.IsLight ? Theme.Selected : Theme.Hover, rad - 2);
+            Surface.Card(g, sc, rad - 2, Theme.Card);
+            Ui.Fill(g, new RectangleF(sc.X + sc.Width / 2f - 8 * k, sc.Bottom - 4 * k, 16 * k, 2.5f * k), Theme.Accent, 1.25f * k);
             for (int i = 0; i < Items.Length; i++)
             {
                 var c = Cell(i);
                 bool sel = i == index;
-                if (sel)
-                {
-                    Ui.Fill(g, c, Theme.Card, rad - 2);
-                    if (!Theme.Hairline.IsEmpty) Ui.Stroke(g, new RectangleF(c.X + 0.5f, c.Y + 0.5f, c.Width - 1, c.Height - 1), Theme.Hairline, rad - 2);
-                    Ui.Fill(g, new RectangleF(c.X + c.Width / 2f - 8 * k, c.Bottom - 4 * k, 16 * k, 2.5f * k), Theme.Accent, 1.25f * k);
-                }
-                else if (i == hover) Ui.Fill(g, c, Theme.IsLight ? Theme.Selected : Theme.Hover, rad - 2);
                 TextRenderer.DrawText(g, Items[i], Font, c, sel || i == hover ? Theme.Text : Theme.Sub,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             }
@@ -454,13 +514,35 @@ namespace Fizz
     internal sealed class ScrollRail : Control
     {
         readonly ListBox list;
-        bool drag;
+        bool drag, hot;
         int dragOffset;
+        readonly TweenFloat fade;   // slim thumb fades in while you scroll or point at it, then fades out
+        Timer hideTimer;
         public ScrollRail(ListBox list)
         {
             this.list = list;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Hand;
+            fade = new TweenFloat(this, 0.35f, 220);
+            fade.Changed += Invalidate;
+        }
+
+        /// <summary>The list scrolled: show the thumb now, fade it out after a moment.</summary>
+        public void Ping()
+        {
+            fade.Start(1f);
+            if (hideTimer == null) { hideTimer = new Timer { Interval = 900 }; hideTimer.Tick += (s, e) => { hideTimer.Stop(); if (!hot && !drag) fade.Start(0.35f); }; }
+            hideTimer.Stop(); hideTimer.Start();
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; fade.Start(1f); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Ping(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && hideTimer != null) { hideTimer.Dispose(); hideTimer = null; }
+            base.Dispose(disposing);
         }
         int Visible_ { get { return Math.Max(1, list.ClientSize.Height / Math.Max(1, list.ItemHeight)); } }
         bool Needed { get { return list.Items.Count > Visible_; } }
@@ -479,7 +561,8 @@ namespace Fizz
             using (var bg = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Card)) g.FillRectangle(bg, ClientRectangle);
             if (!Needed) return;
             var t = Thumb();
-            Ui.Fill(g, t, drag ? Theme.Accent : Theme.Thumb, t.Width / 2);
+            int a = (int)(255 * Math.Max(0f, Math.Min(1f, fade.Value)));
+            Ui.Fill(g, t, drag ? Theme.Accent : Color.FromArgb(a, Theme.Thumb), t.Width / 2);
         }
         void ScrollTo(int y)
         {

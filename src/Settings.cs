@@ -92,6 +92,11 @@ namespace Fizz
         [DataMember(Order = 21)] public bool PinInWindow = true;      // windowed games: true = inside the game window, false = screen corner
         [DataMember(Name = "Theme", Order = 22)] public string UiTheme = "Dark"; // settings window + tray menu: Dark | OLED | Light (the overlay keeps its own look)
 
+        // ---- Fizz 2.0 (every new automation / extra feature starts OFF; look-and-feel keys keep the 1.3.0 look) ----
+        [DataMember(Name = "smoothui", Order = 23)] public bool SmoothUi = true;            // animations in the settings window (also follows Windows' own animation setting)
+        [DataMember(Name = "SidebarCollapsed", Order = 24)] public bool SidebarCollapsed;   // settings window side menu shows icons only
+        [DataMember(Name = "AppAccent", Order = 25)] public string AppAccent = "#FF5C9E";  // settings window + tray accent (Fizz Pink)
+
         [OnDeserializing]
         void OnDeserializing(StreamingContext c) { ApplyFieldDefaults(); }
 
@@ -100,6 +105,7 @@ namespace Fizz
             // DataContractSerializer skips constructors; reset field initializers for members missing from older files.
             Version = 1; Mode = "Auto"; Corner = "TopLeft"; Margin = 12; ActivePreset = "Full";
             UiTheme = "Dark";
+            SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E";
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
             StartWithWindows = true; SampleMs = 500; HotkeyToggle = "Ctrl+Alt+F"; HotkeyLayout = "Ctrl+Alt+L"; HotkeyPreset = "Ctrl+Alt+P";
@@ -199,6 +205,8 @@ namespace Fizz
             if (Thresholds == null) Thresholds = new List<ThresholdSetting>();
             if (Games == null) Games = new List<GameRule>();
             UiTheme = Theme.ModeName(Theme.ParseMode(UiTheme)); // anything unknown is Dark
+            System.Drawing.Color appAccent;
+            AppAccent = TryColor(AppAccent, out appAccent) ? Theme.Hex(appAccent) : "#FF5C9E";
             if (NotGames == null) NotGames = new List<string>();
             if (CpuTempSensor == null) CpuTempSensor = new SensorPick();
             if (GpuTempSensor == null) GpuTempSensor = new SensorPick();
