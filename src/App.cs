@@ -621,7 +621,7 @@ namespace Fizz
                     mon = Native.MonitorFromWindow(gameHwnd, Native.MONITOR_DEFAULTTONEAREST);
                     anchor = GameAnchor(gameHwnd);
                 }
-                else if (preview && fg.IsOwn && !Settings.MainScreenOnly) mon = Native.MonitorFromWindow(settingsForm.Handle, Native.MONITOR_DEFAULTTONEAREST);
+                else if (preview && fg.IsOwn) mon = Native.MonitorFromWindow(settingsForm.Handle, Native.MONITOR_DEFAULTTONEAREST); // the live preview sits next to the settings window
                 // a running game always keeps the overlay, even while Fizz's own settings window is focused
                 bool glue = gameShown;
                 overlay.Render(content, mon, anchor, glue ? gameHwnd : IntPtr.Zero);
@@ -887,15 +887,16 @@ namespace Fizz
             if (placer != null && !placer.IsDisposed) { placer.Activate(); return; }
             IntPtr mon;
             Native.RECT area;
-            if (gamePid != 0 && gameHwnd != IntPtr.Zero && Native.IsWindow(gameHwnd))
+            bool fromSettings = settingsForm != null && !settingsForm.IsDisposed && settingsForm.Visible;
+            if (!fromSettings && gamePid != 0 && gameHwnd != IntPtr.Zero && Native.IsWindow(gameHwnd))
             {
                 mon = Native.MonitorFromWindow(gameHwnd, Native.MONITOR_DEFAULTTONEAREST);
                 area = GameAnchor(gameHwnd);
             }
             else
             {
-                mon = Settings.MainScreenOnly || settingsForm == null || settingsForm.IsDisposed ? PrimaryMonitor()
-                    : Native.MonitorFromWindow(settingsForm.Handle, Native.MONITOR_DEFAULTTONEAREST);
+                // Move overlay opens on the monitor the settings window is on (whatever the Screen setting says)
+                mon = fromSettings ? Native.MonitorFromWindow(settingsForm.Handle, Native.MONITOR_DEFAULTTONEAREST) : PrimaryMonitor();
                 var mi = new Native.MONITORINFO { cbSize = 40 };
                 Native.GetMonitorInfo(mon, ref mi);
                 area = mi.rcMonitor;
