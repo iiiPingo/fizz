@@ -214,9 +214,9 @@ namespace Fizz
     {
         readonly FizzApp app;
         FizzSettings S { get { return app.Settings; } }
-        readonly float dpi, k; // dpi: the monitor's scale; k: dpi x UI zoom (every size in this window)
-        readonly Panel body = new Panel(), footer = new Panel();
-        readonly NavRail rail;
+        float dpi, k; // dpi: the monitor's scale; k: dpi x UI zoom (every size in this window)
+        Panel body, footer;
+        NavRail rail;
         readonly Dictionary<string, ScrollPage> pages = new Dictionary<string, ScrollPage>();
         /// <summary>Side menu pages, top to bottom.</summary>
         public static readonly string[] PageNames = { "Stats", "Overlay", "Games", "Sensors", "Sessions", "Shortcuts", "Appearance", "Advanced" };
@@ -224,7 +224,7 @@ namespace Fizz
         Timer zoomTimer;
         int pendingZoom = Theme.UiZoom;
         Label zoomValue;
-        readonly Label status = new Label();
+        Label status;
         Button closeBtn;
         Panel topLine;
         Icon windowIcon;
@@ -297,7 +297,36 @@ namespace Fizz
             KeyPreview = true;
             StartPosition = FormStartPosition.Manual;
             PlaceWindow(savedAt);
+            if (IsHandleCreated) Ui.DarkTitleBar(this); // the DPI check above may have created the window already
 
+            BuildContent();
+
+            var tick = new Timer { Interval = 1000 };
+            tick.Tick += (s, e) => UpdateStatus();
+            tick.Start();
+            FormClosed += (s, e) => { tick.Dispose(); if (picker != null && !picker.IsDisposed) picker.Close(); };
+
+            // UI zoom: Ctrl+= / Ctrl+- / Ctrl+0 (ProcessCmdKey) and Ctrl+wheel; applied in place once the keys settle
+            zoomTimer = new Timer { Interval = 260 };
+            zoomTimer.Tick += (s, e) => { zoomTimer.Stop(); if (pendingZoom != Theme.UiZoom) { string page = currentPage; BeginInvoke(new Action(() => app.UiZoomChanged(pendingZoom, page))); } };
+            FormClosed += (s, e) => zoomTimer.Dispose();
+            wheel = new WheelRouter(this, d => QueueZoom(ZoomKeys.Apply(pendingZoom, d)));
+            Activated += (s, e) => { Application.RemoveMessageFilter(wheel); Application.AddMessageFilter(wheel); };
+            Deactivate += (s, e) => Application.RemoveMessageFilter(wheel);
+            FormClosed += (s, e) => Application.RemoveMessageFilter(wheel);
+            FormClosing += (s, e) => SavePlacement();
+            Resize += (s, e) => { if (rail != null) LayoutShell(rail.CurrentWidth); };
+            FormClosed += (s, e) => { if (healthTimer != null) healthTimer.Dispose(); };
+
+            RefreshFromApp();
+            ShowPage(pages.ContainsKey(startPage ?? "") ? startPage : "Stats", false);
+            TextInputs.AttachAll(this); // Ctrl+Backspace / Ctrl+Delete / Ctrl+A / multi-step undo in every text box
+        }
+
+        /// <summary>The side menu, every page and the footer, built at the current scale <see cref="k"/>.</summary>
+        void BuildContent()
+        {
+            body = new Panel(); footer = new Panel(); status = new Label();
             rail = new NavRail(k, S.SidebarCollapsed) { Version = "2.0.0", Font = Font };
             body.BackColor = Theme.Bg;
             footer.BackColor = Theme.Bg; // flat: one hairline on top, muted status left, Close right
@@ -310,7 +339,6 @@ namespace Fizz
                 Controls.Add(topLine);
                 topLine.BringToFront();
             }
-            if (IsHandleCreated) Ui.DarkTitleBar(this); // the DPI check above may have created the window already
             LayoutShell(rail.CurrentWidth);
 
             BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildSensorsPage(); BuildSessionsPage(); BuildAppearancePage(); BuildAdvancedPage();
@@ -319,7 +347,8 @@ namespace Fizz
             for (int i = 0; i < PageNames.Length; i++) rail.Add(PageNames[i], glyphs[i]);
             rail.Picked += n => ShowPage(n, true);
             rail.CollapsedChanged += c => { S.SidebarCollapsed = c; Changed(); };
-            rail.WidthChanged += LayoutShell;
+            var myRail = rail;
+            rail.WidthChanged += w => { if (myRail == rail) LayoutShell(w); }; // an old rail (before a rebuild) never lays the window out
 
             status.ForeColor = Theme.Sub;
             status.TextAlign = ContentAlignment.MiddleLeft;
@@ -328,26 +357,63 @@ namespace Fizz
             closeBtn = FitBtn(footer, "Close", 0, S96(11), S96(88));
             closeBtn.Click += (s, e) => Close();
             LayoutShell(rail.CurrentWidth);
+        }
 
-            var tick = new Timer { Interval = 1000 };
-            tick.Tick += (s, e) => UpdateStatus();
-            tick.Start();
-            FormClosed += (s, e) => { tick.Dispose(); if (picker != null && !picker.IsDisposed) picker.Close(); };
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
 
-            // UI zoom: Ctrl+= / Ctrl+- / Ctrl+0 (ProcessCmdKey) and Ctrl+wheel; rebuilt once the keys settle
-            zoomTimer = new Timer { Interval = 260 };
-            zoomTimer.Tick += (s, e) => { zoomTimer.Stop(); if (pendingZoom != Theme.UiZoom) { string page = currentPage; BeginInvoke(new Action(() => app.UiZoomChanged(pendingZoom, page))); } };
-            FormClosed += (s, e) => zoomTimer.Dispose();
-            wheel = new WheelRouter(this, d => QueueZoom(ZoomKeys.Apply(pendingZoom, d)));
-            Activated += (s, e) => { Application.RemoveMessageFilter(wheel); Application.AddMessageFilter(wheel); };
-            Deactivate += (s, e) => Application.RemoveMessageFilter(wheel);
-            FormClosed += (s, e) => Application.RemoveMessageFilter(wheel);
-            FormClosing += (s, e) => SavePlacement();
-            Resize += (s, e) => LayoutShell(rail.CurrentWidth);
+        /// <summary>
+        /// New zoom, theme, accent or monitor DPI: rebuild the contents inside this same window (it never closes, so no
+        /// taskbar blink and no fade). Drawing is paused while the old controls go and the new ones are made.
+        /// </summary>
+        public void Rebuild(string page)
+        {
+            if (IsDisposed) return;
+            page = page ?? currentPage;
+            bool redrawOff = IsHandleCreated;
+            if (redrawOff) SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero); // WM_SETREDRAW off
+            var oldFonts = new[] { titleFont, cardTitleFont, semiFont, Font };
+            try
+            {
+                SuspendLayout();
+                if (healthTimer != null) { healthTimer.Dispose(); healthTimer = null; }
+                if (zoomTimer != null) zoomTimer.Stop();
+                var old = new Control[Controls.Count];
+                Controls.CopyTo(old, 0);
+                Controls.Clear();
+                foreach (var c in old) c.Dispose();
+                pages.Clear();
+                for (int i = 0; i < hkWarn.Length; i++) hkWarn[i] = null;
+                titleFont = cardTitleFont = semiFont = null;
+                topLine = null; zoomValue = null;
 
-            RefreshFromApp();
-            ShowPage(pages.ContainsKey(startPage ?? "") ? startPage : "Stats", false);
-            TextInputs.AttachAll(this); // Ctrl+Backspace / Ctrl+Delete / Ctrl+A / multi-step undo in every text box
+                k = Theme.EffectiveScale(dpi, Theme.UiZoom);
+                pendingZoom = Theme.UiZoom;
+                Font = Theme.Ui(10f);
+                BackColor = Theme.Bg;
+                ForeColor = Theme.Text;
+                var oldIcon = windowIcon;
+                windowIcon = Surface.LogoIcon(32, Theme.Accent);
+                Icon = windowIcon;
+                if (oldIcon != null) oldIcon.Dispose();
+                if (IsHandleCreated) Ui.DarkTitleBar(this);
+
+                BuildContent();
+                RefreshFromApp();
+                currentPage = "";
+                ShowPage(pages.ContainsKey(page) ? page : "Stats", false);
+                TextInputs.AttachAll(this);
+                ResumeLayout(true);
+            }
+            catch (Exception ex) { Log.Error("Settings.Rebuild", ex); ResumeLayout(true); }
+            finally
+            {
+                if (redrawOff && !IsDisposed)
+                {
+                    SendMessage(Handle, 0x000B, (IntPtr)1, IntPtr.Zero); // WM_SETREDRAW on
+                    Refresh();
+                }
+                BeginInvokeDispose(oldFonts);
+            }
         }
 
         /// <summary>DPI scale (1 = 96 dpi) of the monitor the window will open on.</summary>
@@ -463,9 +529,11 @@ namespace Fizz
                     float newDpi = (m.WParam.ToInt64() & 0xFFFF) / 96f;
                     if (Visible && Math.Abs(newDpi - dpi) > 0.01f)
                     {
-                        var at = new Point(r.Left, r.Top);
+                        dpi = newDpi;
+                        var work = Screen.FromHandle(Handle).WorkingArea;
+                        MinimumSize = new Size(Math.Min((int)Math.Round(WindowPlacement.MinW * dpi), work.Width), Math.Min((int)Math.Round(WindowPlacement.MinH * dpi), work.Height));
                         string page = currentPage;
-                        BeginInvoke(new Action(() => app.RebuildSettings(page, at)));
+                        BeginInvoke(new Action(() => Rebuild(page)));
                     }
                 }
                 catch (Exception ex) { Log.Error("Settings.DpiChanged", ex); }
@@ -1417,7 +1485,6 @@ namespace Fizz
                 }
                 else if (healthTimer != null) healthTimer.Stop();
             };
-            FormClosed += (s, e) => { if (healthTimer != null) healthTimer.Dispose(); };
         }
 
         int healthTicks;
@@ -1560,8 +1627,14 @@ namespace Fizz
             S.WindowMaximized = false;
             Changed();
             string page = currentPage;
-            if (Theme.UiZoom != Theme.ZoomDefault) BeginInvoke(new Action(() => app.UiZoomChanged(Theme.ZoomDefault, page)));
-            else BeginInvoke(new Action(() => app.RebuildSettings(page, Location)));
+            BeginInvoke(new Action(() =>
+            {
+                WindowState = FormWindowState.Normal;
+                PlaceWindow(null);
+                placementReset = false;
+                if (Theme.UiZoom != Theme.ZoomDefault) app.UiZoomChanged(Theme.ZoomDefault, page);
+                else Rebuild(page);
+            }));
         }
 
         static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };

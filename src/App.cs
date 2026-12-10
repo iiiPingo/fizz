@@ -451,20 +451,12 @@ namespace Fizz
         /// <summary>Animations run only when Smooth UI is on and Windows' own animation effects are on.</summary>
         void ApplyMotion() { Motion.Enabled = Settings.SmoothUi && Motion.SystemAnimationsOn(); }
 
-        /// <summary>Replaces the settings window with a fresh one at <paramref name="where"/> (theme, accent or DPI change).</summary>
+        /// <summary>Rebuilds the open settings window's contents in place on <paramref name="page"/> (theme, accent or zoom change).</summary>
         public void RebuildSettings(string page, Point where)
         {
-            var old = settingsForm;
-            if (old == null || old.IsDisposed) return;
-            old.SavePlacement(); // the new window opens with the same size, place and maximized state
-            SettingsForm fresh;
-            try { fresh = new SettingsForm(this, page, where); }
-            catch (Exception ex) { Log.Error("RebuildSettings", ex); return; }
-            fresh.FormClosed += (s, e) => { if (settingsForm == fresh) settingsForm = null; Settings.Save(); };
-            settingsForm = fresh;
-            fresh.Show();
-            fresh.Activate();
-            old.Close();
+            var f = settingsForm;
+            if (f == null || f.IsDisposed) return;
+            f.Rebuild(page);
         }
 
         public string LastGameExe { get { return lastGameExe; } }
