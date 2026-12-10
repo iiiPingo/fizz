@@ -12,6 +12,8 @@ namespace Fizz
     internal sealed class DarkList : ListBox
     {
         public bool Checkable, Reorderable;
+        /// <summary>Draw the sub text as a small rounded tag (the Stats page's readout labels).</summary>
+        public bool SubAsTag;
         public Func<object, bool> IsChecked;
         public Action<object> ToggleChecked;
         public Func<object, string> TextOf;
@@ -101,8 +103,16 @@ namespace Fizz
             // PreserveGraphicsClipping: text never paints past the row (no sliced rows over the list's rounded border)
             const TextFormatFlags row = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping;
             int subW = string.IsNullOrEmpty(sub) ? 0 : Math.Min(tr.Width / 2, TextRenderer.MeasureText(sub, Font).Width + 4);
-            TextRenderer.DrawText(g, text, Font, new Rectangle(tr.X, tr.Y, tr.Width - subW - (subW > 0 ? 8 : 0), tr.Height), Theme.Text, row | TextFormatFlags.Left);
-            if (subW > 0)
+            TextRenderer.DrawText(g, text, Font, new Rectangle(tr.X, tr.Y, tr.Width - subW - (subW > 0 ? (SubAsTag ? 20 : 8) : 0), tr.Height), Theme.Text, row | TextFormatFlags.Left);
+            if (subW > 0 && SubAsTag)
+            {
+                // a small matte tag (the readout label the overlay shows, e.g. "GPU")
+                int th = Math.Min(tr.Height - 10, Font.Height + 6);
+                var tag = new RectangleF(tr.Right - subW - 8.5f, tr.Y + (tr.Height - th) / 2f + 0.5f, subW + 8, th);
+                Ui.Fill(g, tag, sel ? Theme.ControlBg : Theme.ControlHover, th / 2f);
+                TextRenderer.DrawText(g, sub, Font, Rectangle.Round(tag), Theme.Sub, row | TextFormatFlags.HorizontalCenter);
+            }
+            else if (subW > 0)
                 TextRenderer.DrawText(g, sub, Font, new Rectangle(tr.Right - subW, tr.Y, subW, tr.Height), Theme.Sub, row | TextFormatFlags.Right);
 
         }
@@ -224,14 +234,14 @@ namespace Fizz
         // stats page
         DarkCombo presetBox;
         DarkList statList;
-        Label statTitle, thrHint;
+        Label thrHint;
         CheckBox showLabel, showUnit, colorsOn;
         DarkNum amber, red;
         Panel thrPanel;
         // look page
         DarkCombo layoutBox;
         Slider fontBar, opacityBar;
-        Label fontVal, opacityVal, lookFor;
+        Label fontVal, opacityVal;
         CheckBox bgCheck, frostedCheck, graphCheck, tempWarnCheck;
         SwatchRow accentRow;
         OverlayPreviewCard preview;
@@ -253,7 +263,6 @@ namespace Fizz
         HotkeyBox hkToggle, hkLayout, hkPreset;
         readonly Label[] hkWarn = new Label[3];
         CheckBox startWin, summaryCheck, csvCheck, gameSummary;
-        Segmented themePick;
         SwatchRow appAccentRow;
         CheckBox smoothUi, trackingCheck, autoUpdate;
         SessionsView sessions;
@@ -272,7 +281,7 @@ namespace Fizz
         {
             this.app = app;
             // size and place: the saved window (size in 96 dpi units, so it looks the same on any monitor), else 940 x 680 centred
-            Point? savedAt = S.WindowW > 0 && S.WindowH > 0 ? new Point(S.WindowX, S.WindowY) : at;
+            Point? savedAt = S.WindowW > 0 && S.WindowH > 0 ? new Point(S.WindowX, S.WindowY) : (Point?)null;
             dpi = DpiScaleAt(savedAt);
             k = Theme.EffectiveScale(dpi, Theme.UiZoom);
             Text = "Fizz settings";
@@ -291,8 +300,8 @@ namespace Fizz
 
             rail = new NavRail(k, S.SidebarCollapsed) { Version = "2.0.0", Font = Font };
             body.BackColor = Theme.Bg;
-            footer.BackColor = Theme.Nav;
-            footer.Paint += (s, e) => { if (!Theme.Hairline.IsEmpty) using (var pen = new Pen(Theme.Hairline)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
+            footer.BackColor = Theme.Bg; // flat: one hairline on top, muted status left, Close right
+            footer.Paint += (s, e) => { using (var pen = new Pen(Theme.Hairline.IsEmpty ? Theme.Border : Theme.Hairline)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
             Controls.AddRange(new Control[] { rail, body, footer });
             if (!Theme.Hairline.IsEmpty)
             {
@@ -316,9 +325,8 @@ namespace Fizz
             status.TextAlign = ContentAlignment.MiddleLeft;
             status.UseMnemonic = false;
             footer.Controls.Add(status);
-            closeBtn = Btn("Close", 0, S96(11), S96(88));
+            closeBtn = FitBtn(footer, "Close", 0, S96(11), S96(88));
             closeBtn.Click += (s, e) => Close();
-            footer.Controls.Add(closeBtn);
             LayoutShell(rail.CurrentWidth);
 
             var tick = new Timer { Interval = 1000 };
@@ -365,8 +373,6 @@ namespace Fizz
             Rectangle saved = Rectangle.Empty;
             if (S.WindowW > 0 && S.WindowH > 0)
                 saved = new Rectangle(S.WindowX, S.WindowY, (int)Math.Round(S.WindowW * dpi), (int)Math.Round(S.WindowH * dpi));
-            else if (at.HasValue)
-                saved = new Rectangle(at.Value.X, at.Value.Y, (int)Math.Round(WindowPlacement.DefaultW * dpi), (int)Math.Round(WindowPlacement.DefaultH * dpi));
             var min = new Size((int)Math.Round(WindowPlacement.MinW * dpi), (int)Math.Round(WindowPlacement.MinH * dpi));
             var r = WindowPlacement.Restore(saved, screens, new Size((int)Math.Round(WindowPlacement.DefaultW * dpi), (int)Math.Round(WindowPlacement.DefaultH * dpi)), min);
             var work = Screen.FromRectangle(r).WorkingArea;
@@ -380,7 +386,7 @@ namespace Fizz
         {
             try
             {
-                if (!IsHandleCreated || IsDisposed) return;
+                if (!IsHandleCreated || IsDisposed || placementReset) return;
                 var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
                 if (r.Width <= 0 || r.Height <= 0) return;
                 float d = dpi;
@@ -420,8 +426,9 @@ namespace Fizz
             body.SetBounds(navW, 0, Math.Max(1, w - navW), h - fh);
             footer.SetBounds(navW, h - fh, Math.Max(1, w - navW), fh);
             foreach (var p in pages.Values) p.Size = body.Size;
-            if (closeBtn != null) closeBtn.Left = footer.Width - closeBtn.Width - S96(16);
-            status.SetBounds(S96(18), S96(8), Math.Max(10, footer.Width - S96(140)), S96(36));
+            if (closeBtn != null) closeBtn.Left = footer.Width - closeBtn.Width - PagePad;
+            status.SetBounds(PagePad, S96(8), Math.Max(10, footer.Width - PagePad - S96(24) - (closeBtn != null ? closeBtn.Width : S96(88)) - S96(16)), S96(36));
+            status.AutoEllipsis = true;
             if (topLine != null) { topLine.Width = w; topLine.BringToFront(); }
             ResumeLayout(false);
         }
@@ -434,7 +441,7 @@ namespace Fizz
             BeginInvokeDispose(new[] { titleFont, cardTitleFont, semiFont, Font });
         }
 
-        static void BeginInvokeDispose(Font[] fonts)
+        internal static void BeginInvokeDispose(Font[] fonts)
         {
             var t = new Timer { Interval = 50 };
             t.Tick += (s, e) => { t.Stop(); t.Dispose(); foreach (var f in fonts) if (f != null) try { f.Dispose(); } catch { } };
@@ -581,26 +588,160 @@ namespace Fizz
 
         Preset EditingPreset { get { return S.FindPreset(presetBox != null ? presetBox.SelectedItem as string : null) ?? S.Active; } }
 
+        // ---------- card layout: 24px page padding, 16px gaps and card padding, 44px rows ----------
+
+        const int MinCardDip = 520;
+        int PagePad { get { return S96(24); } }
+        int Gap { get { return S96(16); } }
+        int RowH { get { return S96(44); } }
+        int PageTop { get { return S96(60); } }
+
+        /// <summary>Card width at build time (never below the minimum: a narrower window scrolls sideways instead).</summary>
+        int CardW(ScrollPage p) { return Math.Max(S96(MinCardDip), p.ClientSize.Width - 2 * PagePad); }
+
+        /// <summary>Width that wrapped text gets inside a card: fits the narrowest card, so it never clips.</summary>
+        int MinTextW(MatteCard c) { return S96(MinCardDip) - 2 * c.Pad; }
+
+        /// <summary>Top of a 30px control centred in the row that starts at <paramref name="rowY"/>.</summary>
+        int CtlTop(int rowY) { return rowY + (RowH - S96(30)) / 2; }
+
+        /// <summary>The y to give Combo / Num / Txt / Chk (they sit 2px above the y they get).</summary>
+        int CtlY(int rowY) { return CtlTop(rowY) + S96(2); }
+
+        Label RowLabel(Control parent, string text, int x, int rowY)
+        {
+            return Lbl(parent, text, x, rowY + (RowH - Font.Height) / 2, Theme.Text);
+        }
+
+        /// <summary>Where controls start in a card whose rows carry these labels (the widest one fits, with room to spare).</summary>
+        int LabelColumn(MatteCard c, params string[] labels)
+        {
+            int w = 0;
+            foreach (var t in labels) w = Math.Max(w, TextRenderer.MeasureText(t, Font).Width);
+            return c.Pad + Math.Max(S96(96), w + S96(24));
+        }
+
+        /// <summary>A wrapped label exactly as tall as its text needs at width <paramref name="w"/>.</summary>
+        Label Wrap(Control parent, string text, int x, int y, int w, Color color)
+        {
+            var l = Lbl(parent, text, x, y, color);
+            l.AutoSize = false;
+            l.Size = new Size(w, WrapHeight(text, w));
+            return l;
+        }
+
+        int WrapHeight(string text, int w)
+        {
+            return TextRenderer.MeasureText(text ?? "", Font, new Size(Math.Max(10, w), 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + S96(2);
+        }
+
+        /// <summary>A button as wide as its text needs (at least <paramref name="minW"/>).</summary>
+        RoundButton FitBtn(Control parent, string text, int x, int y, int minW)
+        {
+            var b = (RoundButton)Btn(text, x, y, minW);
+            b.Width = b.FitWidth(minW);
+            parent.Controls.Add(b);
+            return b;
+        }
+
+        /// <summary>A switch with a short description under it; <paramref name="bottom"/> is where the next row starts.</summary>
+        CheckBox ToggleRow(MatteCard c, int y, string text, string desc, EventHandler onChange, out int bottom)
+        {
+            var t = Chk(c, text, c.Pad, y + S96(12), onChange);
+            if (string.IsNullOrEmpty(desc)) { bottom = y + RowH; return t; }
+            var d = Wrap(c, desc, c.Pad, y + S96(40), MinTextW(c), Theme.Sub);
+            bottom = d.Bottom + S96(6);
+            return t;
+        }
+
+        /// <summary>The card ends <paramref name="bottom"/> plus its bottom padding.</summary>
+        void Finish(MatteCard c, int bottom)
+        {
+            c.Height = c.NaturalHeight = bottom + S96(10);
+        }
+
+        /// <summary>Grey hint text inside a text box (Windows cue banner), shown while it is empty.</summary>
+        static void Cue(TextBox t, string text)
+        {
+            Action set = () => { try { Native.SendMessage(t.Handle, 0x1501, (IntPtr)1, text); } catch { } }; // EM_SETCUEBANNER
+            if (t.IsHandleCreated) set(); else t.HandleCreated += (s, e) => set();
+        }
+
+        /// <summary>
+        /// Lays a page's cards out now and on every resize: each group full width and stacked, or side by side once every
+        /// card in it gets the full minimum width. Side-by-side cards share the tallest height.
+        /// </summary>
+        Action<int> Flow(ScrollPage p, int top, params Control[][] rows)
+        {
+            Action<int> lay = w =>
+            {
+                int avail = Math.Max(S96(MinCardDip), w - 2 * PagePad);
+                int x = PagePad + p.AutoScrollPosition.X, y = top + p.AutoScrollPosition.Y;
+                foreach (var row in rows)
+                {
+                    int n = row.Length;
+                    if (n == 0) continue;
+                    bool side = n > 1 && avail >= n * S96(MinCardDip) + (n - 1) * Gap;
+                    if (side)
+                    {
+                        int cw = (avail - (n - 1) * Gap) / n, h = 0;
+                        foreach (var c in row) h = Math.Max(h, NaturalHeight(c));
+                        int used = 0;
+                        for (int i = 0; i < n; i++)
+                        {
+                            int wi = i == n - 1 ? avail - i * (cw + Gap) : cw;
+                            row[i].SetBounds(x + i * (cw + Gap), y, wi, row[i] is MatteCard ? h : row[i].Height);
+                            used = Math.Max(used, row[i].Height);
+                        }
+                        y += used + Gap;
+                    }
+                    else
+                        foreach (var c in row)
+                        {
+                            c.SetBounds(x, y, avail, NaturalHeight(c));
+                            y += c.Height + Gap;
+                        }
+                }
+            };
+            p.Relayout = lay;
+            lay(p.ClientSize.Width);
+            return lay;
+        }
+
+        static int NaturalHeight(Control c) { var m = c as MatteCard; return m != null && m.NaturalHeight > 0 ? m.NaturalHeight : c.Height; }
+
         // ================= Stats =================
+
+        MatteCard statCard, styleCard;
 
         void BuildStatsPage()
         {
             var p = Page("Stats");
-            Lbl(p, "Preset", S96(24), S96(58));
-            presetBox = Combo(p, S96(80), S96(54), S96(170), (s, e) =>
+            int cw = CardW(p);
+
+            // 1. preset bar
+            string cycles = HotkeySpec.IsUnassigned(S.HotkeyPreset) ? "" : " " + S.HotkeyPreset + " cycles them.";
+            var bar = Card(p, PagePad, 0, cw, 1, "Preset", "Each preset keeps its own stats and look." + cycles);
+            int y = bar.ContentTop - S96(6);
+            presetBox = Combo(bar, bar.Pad, CtlY(y), S96(200), (s, e) =>
             {
                 S.ActivePreset = presetBox.SelectedItem as string ?? S.ActivePreset;
                 Changed();
                 LoadPresetIntoUi();
             });
-            var nw = Btn("New", S96(260), S96(53), S96(60)); nw.Click += (s, e) => NewPreset(); p.Controls.Add(nw);
-            var rn = Btn("Rename", S96(326), S96(53), S96(70)); rn.Click += (s, e) => RenamePreset(); p.Controls.Add(rn);
-            var dl = Btn("Delete", S96(402), S96(53), S96(64)); dl.Click += (s, e) => DeletePreset(); p.Controls.Add(dl);
-            Lbl(p, "Ctrl+Alt+P cycles", S96(476), S96(58), Theme.Dim);
+            int bx = presetBox.Right + S96(12);
+            var nw = FitBtn(bar, "New", bx, CtlTop(y), S96(64)); nw.Click += (s, e) => NewPreset();
+            var rn = FitBtn(bar, "Rename", nw.Right + S96(8), CtlTop(y), S96(64)); rn.Click += (s, e) => RenamePreset();
+            var dl = FitBtn(bar, "Delete", rn.Right + S96(8), CtlTop(y), S96(64)); dl.Click += (s, e) => DeletePreset();
+            Finish(bar, y + RowH);
 
-            Lbl(p, "Switch on what to show. Drag a row or use the arrows to reorder.", S96(24), S96(94), Theme.Dim);
-            statList = MakeList(p, new Rectangle(S96(24), S96(116), S96(290), S96(340)));
-            statList.Checkable = true; statList.Reorderable = true;
+            // 2. metric rows: switch + name + readout tag, reorder with drag or the arrows
+            var metrics = Card(p, PagePad, 0, cw, 1, "Metrics", "Switch on what to show. Drag a row or use the arrows to reorder.");
+            y = metrics.ContentTop - S96(4);
+            int listH = S96(34) * 8 + S96(8);
+            statList = MakeList(metrics, new Rectangle(metrics.Pad, y, cw - 2 * metrics.Pad, listH));
+            statList.Parent.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            statList.Checkable = true; statList.Reorderable = true; statList.SubAsTag = true;
             statList.TextOf = o => Stats.Get(ItemStat((StatItem)o)).Name;
             statList.SubTextOf = o => { var d = Stats.Get(ItemStat((StatItem)o)); return d.Label; };
             statList.IsChecked = o => ((StatItem)o).On;
@@ -613,35 +754,45 @@ namespace Fizz
                 Changed();
             };
             statList.SelectedIndexChanged += (s, e) => LoadStatDetails();
-            var up = Btn("", S96(24), S96(462), S96(40)); ((RoundButton)up).Glyph = Theme.GUp; up.Click += (s, e) => statList.MoveItem(statList.SelectedIndex, statList.SelectedIndex - 1); p.Controls.Add(up);
-            var dn = Btn("", S96(70), S96(462), S96(40)); ((RoundButton)dn).Glyph = Theme.GDown; dn.Click += (s, e) => statList.MoveItem(statList.SelectedIndex, statList.SelectedIndex + 1); p.Controls.Add(dn);
-            var reset = Btn("Reset order", S96(116), S96(462), S96(110));
+            y += listH + S96(4);
+            var up = (RoundButton)Btn("", metrics.Pad, CtlTop(y), S96(40)); up.Glyph = Theme.GUp; metrics.Controls.Add(up);
+            up.Click += (s, e) => statList.MoveItem(statList.SelectedIndex, statList.SelectedIndex - 1);
+            var dn = (RoundButton)Btn("", up.Right + S96(8), CtlTop(y), S96(40)); dn.Glyph = Theme.GDown; metrics.Controls.Add(dn);
+            dn.Click += (s, e) => statList.MoveItem(statList.SelectedIndex, statList.SelectedIndex + 1);
+            var reset = FitBtn(metrics, "Reset order", dn.Right + S96(8), CtlTop(y), S96(100));
             reset.Click += (s, e) =>
             {
-                var pr = EditingPreset;
-                MetricOrder.ResetOrder(pr.Items);
+                MetricOrder.ResetOrder(EditingPreset.Items);
                 LoadPresetIntoUi();
                 Changed();
             };
-            p.Controls.Add(reset);
+            Finish(metrics, y + RowH);
 
-            int x = S96(336);
-            statTitle = Lbl(p, "", x, S96(116), Theme.Text, CardTitleFont);
-            showLabel = Chk(p, "Show label (e.g. \"GPU\")", x, S96(150), (s, e) => { var it = SelectedItem(); if (it != null) { it.Label = showLabel.Checked; Changed(); } });
-            showUnit = Chk(p, "Show unit (64°C vs 64°)", x, S96(178), (s, e) => { var it = SelectedItem(); if (it != null) { it.Unit = showUnit.Checked; Changed(); } });
+            // 3. the selected metric: label, unit, colours
+            statCard = Card(p, PagePad, 0, cw, 1, "Selected metric", "How it reads on the overlay. Colors apply to every preset.");
+            y = statCard.ContentTop - S96(10);
+            showLabel = Chk(statCard, "Show label (e.g. \"GPU\")", statCard.Pad, y + S96(12), (s, e) => { var it = SelectedItem(); if (it != null) { it.Label = showLabel.Checked; Changed(); } });
+            y += S96(38);
+            showUnit = Chk(statCard, "Show unit (64°C vs 64°)", statCard.Pad, y + S96(12), (s, e) => { var it = SelectedItem(); if (it != null) { it.Unit = showUnit.Checked; Changed(); } });
+            y += RowH;
+            statCard.Dividers.Add(y + S96(2));
+            y += S96(10);
+            thrPanel = new Panel { Bounds = new Rectangle(statCard.Pad, y, cw - 2 * statCard.Pad, S96(150)), BackColor = Theme.Card, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            statCard.Controls.Add(thrPanel);
+            colorsOn = Chk(thrPanel, "Color by value", 0, S96(8), (s, e) => SaveThreshold());
+            int ny = S96(44), nl = ny + (S96(30) - Font.Height) / 2;
+            var amberL = Lbl(thrPanel, "Amber", 0, nl, Theme.Warn);
+            amber = Num(thrPanel, amberL.Left + Math.Max(S96(56), amberL.PreferredWidth + S96(10)), ny + S96(2), -1000, 100000, 1, 1, (s, e) => SaveThreshold());
+            var redL = Lbl(thrPanel, "Red", amber.Right + S96(24), nl, Theme.Red);
+            red = Num(thrPanel, redL.Left + Math.Max(S96(40), redL.PreferredWidth + S96(10)), ny + S96(2), -1000, 100000, 1, 1, (s, e) => SaveThreshold());
+            thrHint = Lbl(thrPanel, "", 0, S96(84), Theme.Sub);
+            thrHint.AutoSize = false;
+            thrHint.SetBounds(0, S96(84), thrPanel.Width, Font.Height * 3 + S96(6));
+            thrHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            thrPanel.Height = thrHint.Bottom + S96(2);
+            Finish(statCard, thrPanel.Bottom);
 
-            thrPanel = new Panel { Bounds = new Rectangle(x, S96(218), S96(284), S96(170)), BackColor = Theme.Bg };
-            p.Controls.Add(thrPanel);
-            colorsOn = Chk(thrPanel, "Color by value", 0, 0, (s, e) => SaveThreshold());
-            Lbl(thrPanel, "Amber", 0, S96(38), Theme.Warn);
-            amber = Num(thrPanel, S96(50), S96(34), -1000, 100000, 1, 1, (s, e) => SaveThreshold());
-            amber.Width = S96(88);
-            Lbl(thrPanel, "Red", S96(154), S96(38), Theme.Red);
-            red = Num(thrPanel, S96(186), S96(34), -1000, 100000, 1, 1, (s, e) => SaveThreshold());
-            red.Width = S96(88);
-            thrHint = Lbl(thrPanel, "", 0, S96(76), Theme.Dim);
-            thrHint.AutoSize = false; thrHint.Size = new Size(S96(284), S96(90));
-            Lbl(p, "Colors apply to every preset.", x, S96(392), Theme.Dim);
+            Flow(p, PageTop, new Control[] { bar }, new Control[] { metrics, statCard });
         }
 
         static Stat ItemStat(StatItem it) { Stat s; Stats.TryParse(it.Id, out s); return s; }
@@ -665,7 +816,8 @@ namespace Fizz
                 bgCheck.Checked = pr.Background;
                 Color c; FizzSettings.TryColor(pr.Accent, out c);
                 accentRow.Value = c.IsEmpty ? Theme.DefaultAccent : c;
-                lookFor.Text = "Look of preset \"" + pr.Name + "\"";
+                styleCard.Subtitle = "Look of preset \"" + pr.Name + "\". Each preset keeps its own.";
+                styleCard.Invalidate();
             }
             finally { loading = false; }
             LoadStatDetails();
@@ -678,10 +830,11 @@ namespace Fizz
             loading = true;
             try
             {
-                if (it == null) { statTitle.Text = ""; thrPanel.Visible = false; return; }
+                if (it == null) { statCard.Title = "Selected metric"; statCard.Invalidate(); thrPanel.Visible = false; return; }
                 var id = ItemStat(it);
                 var d = Stats.Get(id);
-                statTitle.Text = d.Name;
+                statCard.Title = d.Name;
+                statCard.Invalidate();
                 showLabel.Checked = it.Label;
                 showLabel.Enabled = d.Label.Length > 0;
                 showUnit.Checked = it.Unit;
@@ -701,7 +854,7 @@ namespace Fizz
                                        (d.IsTemp ? "\nBelow amber it shows green." : "");
                     }
                     else thrHint.Text = "Green: iFlip / MPO iFlip (lowest latency)\nAmber: Composed (DWM adds a frame)\nRed: Copy (slowest path)";
-                    thrHint.Top = numeric ? S96(76) : S96(32);
+                    thrHint.Top = numeric ? S96(84) : S96(44);
                 }
             }
             finally { loading = was; }
@@ -759,26 +912,49 @@ namespace Fizz
             RefreshFromApp();
         }
 
-        Form DialogForm(string title, int h)
+        const int DialogDip = 380;
+
+        Form DialogForm(string title)
         {
             var f = new Form
             {
                 Text = title, BackColor = Theme.Bg, ForeColor = Theme.Text, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
-                ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(S96(360), h), Font = Font, AutoScaleMode = AutoScaleMode.None
+                ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(S96(DialogDip), S96(140)), Font = Font, AutoScaleMode = AutoScaleMode.None
             };
             f.HandleCreated += (s, e) => Ui.DarkTitleBar(f);
             return f;
         }
 
+        /// <summary>Right-aligned button row (main action is accent-filled); sizes the dialog to end under it.</summary>
+        void DialogButtons(Form f, int y, string yes, string no)
+        {
+            int pad = S96(20), right = S96(DialogDip) - pad;
+            RoundButton cancel = null;
+            if (no != null)
+            {
+                cancel = FitBtn(f, no, 0, y, S96(84));
+                cancel.Left = right - cancel.Width;
+                cancel.DialogResult = DialogResult.Cancel;
+                right = cancel.Left - S96(8);
+            }
+            var ok = FitBtn(f, yes, 0, y, S96(84));
+            ok.Primary = true;
+            ok.Left = right - ok.Width;
+            ok.DialogResult = DialogResult.OK;
+            f.AcceptButton = ok;
+            f.CancelButton = (IButtonControl)cancel ?? ok;
+            f.ClientSize = new Size(S96(DialogDip), y + S96(30) + pad);
+        }
+
         string Prompt(string title, string text, string value)
         {
-            using (var f = DialogForm(title, S96(128)))
+            using (var f = DialogForm(title))
             {
-                Lbl(f, text, S96(16), S96(16), Theme.Text);
-                var t = Txt(f, S96(16), S96(44), S96(328)); t.Text = value;
-                var ok = Btn("OK", S96(178), S96(86), S96(80)); ok.DialogResult = DialogResult.OK; f.Controls.Add(ok);
-                var cancel = Btn("Cancel", S96(264), S96(86), S96(80)); cancel.DialogResult = DialogResult.Cancel; f.Controls.Add(cancel);
-                f.AcceptButton = ok; f.CancelButton = cancel;
+                int pad = S96(20), w = S96(DialogDip) - 2 * pad;
+                var l = Wrap(f, text, pad, S96(18), w, Theme.Text);
+                var t = Txt(f, pad, l.Bottom + S96(12), w); t.Text = value;
+                TextInputs.Attach(t);
+                DialogButtons(f, t.Parent.Bottom + S96(20), "OK", "Cancel");
                 return f.ShowDialog(this) == DialogResult.OK ? t.Text : null;
             }
         }
@@ -786,25 +962,22 @@ namespace Fizz
         /// <summary>Dark yes/no question (replaces the white Windows message box).</summary>
         bool Confirm(string text, string yes)
         {
-            using (var f = DialogForm("Fizz", S96(118)))
+            using (var f = DialogForm("Fizz"))
             {
-                var l = Lbl(f, text, S96(16), S96(18), Theme.Text);
-                l.AutoSize = false; l.Size = new Size(S96(328), S96(44));
-                var ok = Btn(yes, S96(178), S96(76), S96(80)); ok.DialogResult = DialogResult.OK; f.Controls.Add(ok);
-                var cancel = Btn("Cancel", S96(264), S96(76), S96(80)); cancel.DialogResult = DialogResult.Cancel; f.Controls.Add(cancel);
-                f.AcceptButton = ok; f.CancelButton = cancel;
+                int pad = S96(20);
+                var l = Wrap(f, text, pad, S96(20), S96(DialogDip) - 2 * pad, Theme.Text);
+                DialogButtons(f, l.Bottom + S96(20), yes, "Cancel");
                 return f.ShowDialog(this) == DialogResult.OK;
             }
         }
 
         void Notice(string text)
         {
-            using (var f = DialogForm("Fizz", S96(118)))
+            using (var f = DialogForm("Fizz"))
             {
-                var l = Lbl(f, text, S96(16), S96(18), Theme.Text);
-                l.AutoSize = false; l.Size = new Size(S96(328), S96(44));
-                var ok = Btn("OK", S96(264), S96(76), S96(80)); ok.DialogResult = DialogResult.OK; f.Controls.Add(ok);
-                f.AcceptButton = ok; f.CancelButton = ok;
+                int pad = S96(20);
+                var l = Wrap(f, text, pad, S96(20), S96(DialogDip) - 2 * pad, Theme.Text);
+                DialogButtons(f, l.Bottom + S96(20), "OK", null);
                 f.ShowDialog(this);
             }
         }
@@ -814,81 +987,102 @@ namespace Fizz
         void BuildLookPage()
         {
             var p = Page("Overlay");
-            lookFor = Lbl(p, "", S96(24), S96(52), Theme.Dim);
-            int x = S96(24), x2 = S96(140), y = S96(84), sw = S96(190);
-            int xr = S96(432), wr = S96(212);
-            Lbl(p, "Layout", x, y + 4);
-            layoutBox = Combo(p, x2, y, S96(150), (s, e) => { EditingPreset.Layout = layoutBox.SelectedIndex == 1 ? "Vertical" : "Horizontal"; Changed(); });
+            int cw = CardW(p);
+
+            // 1. live preview & placement
+            var place = Card(p, PagePad, 0, cw, 1, "Live preview & placement", "Your active look, where it sits on the screen.");
+            int y = place.ContentTop - S96(4);
+            preview = new OverlayPreviewCard(scale => app.RenderPreview(EditingPreset, scale), k)
+            {
+                Bounds = new Rectangle(place.Pad, y, cw - 2 * place.Pad, S96(196)), BackColor = Theme.Card,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            };
+            place.Controls.Add(preview);
+            y = preview.Bottom + S96(8);
+            var move = new RoundButton { Text = "Move overlay", Primary = true, Font = Font, Bounds = new Rectangle(place.Pad, CtlTop(y), S96(130), S96(30)) };
+            move.Width = move.FitWidth(S96(130));
+            move.Click += (s, e) => app.StartMoveOverlay();
+            place.Controls.Add(move);
+            int hintH = Font.Height * 2 + S96(4);
+            offsetHint = Lbl(place, "", move.Right + S96(14), CtlTop(y) + (S96(30) - hintH) / 2, Theme.Sub);
+            offsetHint.AutoSize = false;
+            offsetHint.Size = new Size(cw - place.Pad - offsetHint.Left, hintH);
+            offsetHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            y += RowH;
+            resetOffset = new LinkLabel { Text = "Snap back to the corner", AutoSize = true, Location = new Point(place.Pad, y), LinkColor = Theme.AccentText, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, BackColor = Color.Transparent };
+            resetOffset.Click += (s, e) => { S.OffsetX = S.OffsetY = 0; Changed(); RefreshPlacement(); };
+            place.Controls.Add(resetOffset);
+            Finish(place, y + Font.Height + S96(4));
+
+            // 2. style & backdrop (per preset)
+            styleCard = Card(p, PagePad, 0, cw, 1, "Style & backdrop", "Look of the preset you're editing.");
+            int lx = LabelColumn(styleCard, "Layout", "Font size", "Opacity", "Accent");
+            y = styleCard.ContentTop - S96(6);
+            RowLabel(styleCard, "Layout", styleCard.Pad, y);
+            layoutBox = Combo(styleCard, lx, CtlY(y), S96(170), (s, e) => { EditingPreset.Layout = layoutBox.SelectedIndex == 1 ? "Vertical" : "Horizontal"; Changed(); });
             layoutBox.Items.AddRange(new object[] { "Horizontal", "Vertical" });
-            Lbl(p, HotkeySpec.IsUnassigned(S.HotkeyLayout) ? "" : S.HotkeyLayout + " switches", x2 + S96(160), y + 4, Theme.Dim);
-
-            y += S96(40);
-            Lbl(p, "Font size", x, y + 6);
-            fontBar = new Slider { Minimum = 14, Maximum = 44, Bounds = new Rectangle(x2, y, sw, S96(30)), BackColor = Theme.Bg };
+            string switches = HotkeySpec.IsUnassigned(S.HotkeyLayout) ? "" : " " + S.HotkeyLayout + " switches.";
+            Lbl(styleCard, "One row, or stacked." + switches, lx, y + RowH - S96(4), Theme.Dim);
+            y += RowH + Font.Height + S96(4);
+            int sw = S96(220);
+            RowLabel(styleCard, "Font size", styleCard.Pad, y);
+            fontBar = new Slider { Minimum = 14, Maximum = 44, Bounds = new Rectangle(lx, CtlTop(y), sw, S96(30)), BackColor = Theme.Card };
             fontBar.ValueChanged += (s, e) => { fontVal.Text = (fontBar.Value / 2f).ToString("0.#") + " pt"; if (!loading) { EditingPreset.FontSize = fontBar.Value / 2f; Changed(); } };
-            p.Controls.Add(fontBar);
-            fontVal = Lbl(p, "", x2 + sw + S96(8), y + 6, Theme.Text);
-
-            y += S96(40);
-            Lbl(p, "Opacity", x, y + 6);
-            opacityBar = new Slider { Minimum = 20, Maximum = 100, Bounds = new Rectangle(x2, y, sw, S96(30)), BackColor = Theme.Bg };
+            styleCard.Controls.Add(fontBar);
+            fontVal = Lbl(styleCard, "", lx + sw + S96(12), y + (RowH - Font.Height) / 2, Theme.Text);
+            y += RowH;
+            RowLabel(styleCard, "Opacity", styleCard.Pad, y);
+            opacityBar = new Slider { Minimum = 20, Maximum = 100, Bounds = new Rectangle(lx, CtlTop(y), sw, S96(30)), BackColor = Theme.Card };
             opacityBar.ValueChanged += (s, e) => { opacityVal.Text = opacityBar.Value + "%"; if (!loading) { EditingPreset.Opacity = opacityBar.Value; Changed(); } };
-            p.Controls.Add(opacityBar);
-            opacityVal = Lbl(p, "", x2 + sw + S96(8), y + 6, Theme.Text);
-
-            y += S96(40);
-            bgCheck = Chk(p, "Dark background behind the stats", x2, y, (s, e) => { EditingPreset.Background = bgCheck.Checked; Changed(); });
-            y += S96(28);
-            frostedCheck = Chk(p, "Frosted pill backdrop", x2, y, (s, e) => { S.Frosted = frostedCheck.Checked; Changed(); });
-
-            y += S96(36);
-            Lbl(p, "Accent", x, y + 5);
-            accentRow = new SwatchRow { Location = new Point(x2 - S96(4), y - S96(2)), Height = S96(24), BackColor = Theme.Bg };
+            styleCard.Controls.Add(opacityBar);
+            opacityVal = Lbl(styleCard, "", lx + sw + S96(12), y + (RowH - Font.Height) / 2, Theme.Text);
+            y += RowH;
+            bgCheck = Chk(styleCard, "Dark background behind the stats", lx, y + S96(12), (s, e) => { EditingPreset.Background = bgCheck.Checked; Changed(); });
+            y += S96(38);
+            frostedCheck = Chk(styleCard, "Frosted pill backdrop", lx, y + S96(12), (s, e) => { S.Frosted = frostedCheck.Checked; Changed(); });
+            y += RowH;
+            RowLabel(styleCard, "Accent", styleCard.Pad, y);
+            accentRow = new SwatchRow { Gap = S96(8), Location = new Point(lx - S96(2), y + (RowH - S96(28)) / 2), Height = S96(28), BackColor = Theme.Card };
             accentRow.Width = accentRow.PreferredWidth;
             accentRow.Picked += (s, e) => { EditingPreset.Accent = Theme.Hex(accentRow.Value); Changed(); };
-            p.Controls.Add(accentRow);
+            styleCard.Controls.Add(accentRow);
+            Finish(styleCard, y + RowH);
 
-            // right: live preview + Move overlay
-            preview = new OverlayPreviewCard(scale => app.RenderPreview(EditingPreset, scale), k) { Bounds = new Rectangle(xr, S96(52), wr, S96(232)), BackColor = Theme.Bg };
-            p.Controls.Add(preview);
-            var move = new RoundButton { Text = "Move overlay", Primary = true, Font = Font, Bounds = new Rectangle(xr, S96(292), wr, S96(34)) };
-            move.Click += (s, e) => app.StartMoveOverlay();
-            p.Controls.Add(move);
-            offsetHint = Lbl(p, "", xr, S96(334), Theme.Dim);
-            offsetHint.AutoSize = false; offsetHint.Size = new Size(wr, S96(36));
-            resetOffset = new LinkLabel { Text = "Snap back to the corner", AutoSize = true, Location = new Point(xr, S96(372)), LinkColor = Theme.AccentText, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, BackColor = Color.Transparent };
-            resetOffset.Click += (s, e) => { S.OffsetX = S.OffsetY = 0; Changed(); RefreshPlacement(); };
-            p.Controls.Add(resetOffset);
-            graphCheck = Chk(p, "Frametime graph", xr, S96(404), (s, e) => { S.FrametimeGraph = graphCheck.Checked; Changed(); });
-            tempWarnCheck = Chk(p, "Temperature warnings", xr, S96(432), (s, e) => { S.TempWarnings = tempWarnCheck.Checked; Changed(); });
-            var tempHint = Lbl(p, "CPU turns amber at 85°C, red at 95°C. GPU at 80°C and 90°C.", xr, S96(460), Theme.Dim);
-            tempHint.AutoSize = false; tempHint.Size = new Size(wr, S96(36));
-
-            y += S96(44);
-            Lbl(p, "These apply to all presets:", x, y, Theme.Dim);
-            y += S96(26);
-            Lbl(p, "Show overlay", x, y + 4);
-            modeBox = Combo(p, x2, y, S96(220), (s, e) => { S.Mode = modeBox.SelectedIndex == 1 ? "Always" : "Auto"; Changed(); });
+            // 3. display & extras (every preset)
+            var disp = Card(p, PagePad, 0, cw, 1, "Display & extras", "These apply to every preset.");
+            lx = LabelColumn(disp, "Show overlay", "Position", "Update rate", "Screen", "Windowed games");
+            int wide = Math.Min(S96(280), cw - disp.Pad - lx);
+            y = disp.ContentTop - S96(6);
+            RowLabel(disp, "Show overlay", disp.Pad, y);
+            modeBox = Combo(disp, lx, CtlY(y), wide, (s, e) => { S.Mode = modeBox.SelectedIndex == 1 ? "Always" : "Auto"; Changed(); });
             modeBox.Items.AddRange(new object[] { "Only when a game is in front", "Always" });
-            y += S96(36);
-            Lbl(p, "Position", x, y + 4);
-            cornerBox = Combo(p, x2, y, S96(130), (s, e) => { S.Corner = new[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight" }[cornerBox.SelectedIndex]; S.OffsetX = S.OffsetY = 0; Changed(); RefreshPlacement(); });
+            y += RowH;
+            RowLabel(disp, "Position", disp.Pad, y);
+            cornerBox = Combo(disp, lx, CtlY(y), S96(140), (s, e) => { S.Corner = new[] { "TopLeft", "TopRight", "BottomLeft", "BottomRight" }[cornerBox.SelectedIndex]; S.OffsetX = S.OffsetY = 0; Changed(); RefreshPlacement(); });
             cornerBox.Items.AddRange(new object[] { "Top left", "Top right", "Bottom left", "Bottom right" });
-            Lbl(p, "Margin", x2 + S96(140), y + 4);
-            marginBox = Num(p, x2 + S96(192), y, 0, 200, 2, 0, (s, e) => { S.Margin = (int)marginBox.Value; Changed(); });
-            marginBox.Width = S96(84);
-            y += S96(36);
-            Lbl(p, "Update rate", x, y + 4);
-            rateBox = Combo(p, x2, y, S96(150), (s, e) => { S.SampleMs = new[] { 250, 333, 500, 1000 }[rateBox.SelectedIndex]; Changed(); });
+            var marginL = Lbl(disp, "Margin", cornerBox.Right + S96(16), y + (RowH - Font.Height) / 2, Theme.Text);
+            marginBox = Num(disp, marginL.Left + marginL.PreferredWidth + S96(10), CtlY(y), 0, 200, 2, 0, (s, e) => { S.Margin = (int)marginBox.Value; Changed(); });
+            y += RowH;
+            RowLabel(disp, "Update rate", disp.Pad, y);
+            rateBox = Combo(disp, lx, CtlY(y), S96(170), (s, e) => { S.SampleMs = new[] { 250, 333, 500, 1000 }[rateBox.SelectedIndex]; Changed(); });
             rateBox.Items.AddRange(new object[] { "4x per second", "3x per second", "2x per second", "1x per second" });
-            y += S96(36);
-            Lbl(p, "Screen", x, y + 4);
-            screenBox = Combo(p, x2, y, S96(260), (s, e) => { S.Screen = screenBox.SelectedIndex == 1 ? "Main" : "Active"; Changed(); });
+            y += RowH;
+            RowLabel(disp, "Screen", disp.Pad, y);
+            screenBox = Combo(disp, lx, CtlY(y), wide, (s, e) => { S.Screen = screenBox.SelectedIndex == 1 ? "Main" : "Active"; Changed(); });
             screenBox.Items.AddRange(new object[] { "Follow the window in front", "Main screen (when not in a game)" });
-            y += S96(36);
-            Lbl(p, "Windowed games", x, y + 4);
-            windowedBox = Combo(p, x2, y, S96(260), (s, e) => { S.PinInWindow = windowedBox.SelectedIndex == 0; Changed(); });
+            y += RowH;
+            RowLabel(disp, "Windowed games", disp.Pad, y);
+            windowedBox = Combo(disp, lx, CtlY(y), wide, (s, e) => { S.PinInWindow = windowedBox.SelectedIndex == 0; Changed(); });
             windowedBox.Items.AddRange(new object[] { "Inside the game window", "Corner of the screen" });
+            y += RowH;
+            disp.Dividers.Add(y + S96(4));
+            y += S96(6);
+            int b;
+            graphCheck = ToggleRow(disp, y, "Frametime graph", "A small frametime line under the stats. Spikes mean stutter.", (s, e) => { S.FrametimeGraph = graphCheck.Checked; Changed(); }, out b);
+            tempWarnCheck = ToggleRow(disp, b, "Temperature warnings", "CPU turns amber at 85°C, red at 95°C. GPU at 80°C and 90°C.", (s, e) => { S.TempWarnings = tempWarnCheck.Checked; Changed(); }, out b);
+            Finish(disp, b);
+
+            Flow(p, PageTop, new Control[] { place }, new Control[] { styleCard, disp });
         }
 
         /// <summary>Preview placement + the "moved from the corner" hint.</summary>
@@ -907,8 +1101,12 @@ namespace Fizz
         void BuildGamesPage()
         {
             var p = Page("Games");
-            Lbl(p, "Hide the overlay in a game, give it its own preset, or get a summary when it closes.", S96(24), S96(52), Theme.Dim);
-            gameList = MakeList(p, new Rectangle(S96(24), S96(78), S96(330), S96(196)));
+            int cw = CardW(p);
+
+            // 1. per-game rules: the list, and the selected game's details beside it
+            var rules = Card(p, PagePad, 0, cw, 1, "Per-game rules", "Hide the overlay, pick a preset, or get a summary per game.");
+            int top = rules.ContentTop - S96(4), listH = S96(34) * 6 + S96(8);
+            gameList = MakeList(rules, new Rectangle(rules.Pad, top, S96(240), listH));
             gameList.TextOf = o => ((GameRule)o).Exe;
             gameList.SubTextOf = o =>
             {
@@ -923,12 +1121,20 @@ namespace Fizz
             gameList.SelectedIndexChanged += (s, e) => LoadGameDetails();
             gameList.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveGame(); };
 
-            int x = S96(372);
-            gameHide = Chk(p, "Hide overlay in this game", x, S96(80), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Hide = gameHide.Checked; Changed(); gameList.Invalidate(); } });
-            gameSummary = Chk(p, "Performance summary when it closes", x, S96(112), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Summary = gameSummary.Checked; Changed(); gameList.Invalidate(); } });
-            Lbl(p, "Preset", x, S96(150));
-            Lbl(p, "Layout", x + S96(140), S96(150));
-            gameLayoutBox = Combo(p, x + S96(140), S96(172), S96(120), (s, e) =>
+            var details = new Panel { BackColor = Theme.Card };
+            rules.Controls.Add(details);
+            gameHide = Chk(details, "Hide overlay in this game", 0, S96(6), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Hide = gameHide.Checked; Changed(); gameList.Invalidate(); } });
+            gameSummary = Chk(details, "Summary when it closes", 0, S96(40), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Summary = gameSummary.Checked; Changed(); gameList.Invalidate(); } });
+            Lbl(details, "Preset", 0, S96(80), Theme.Sub);
+            gamePresetBox = Combo(details, 0, S96(104), S96(200), (s, e) =>
+            {
+                var g = gameList.SelectedItem as GameRule;
+                if (g == null) return;
+                g.Preset = gamePresetBox.SelectedIndex <= 0 ? "" : (string)gamePresetBox.SelectedItem;
+                Changed(); gameList.Invalidate();
+            });
+            Lbl(details, "Layout", 0, S96(146), Theme.Sub);
+            gameLayoutBox = Combo(details, 0, S96(170), S96(200), (s, e) =>
             {
                 var g = gameList.SelectedItem as GameRule;
                 if (g == null) return;
@@ -936,47 +1142,67 @@ namespace Fizz
                 Changed(); gameList.Invalidate();
             });
             gameLayoutBox.Items.AddRange(new object[] { "Like preset", "Compact", "Full" });
-            gamePresetBox = Combo(p, x, S96(172), S96(130), (s, e) =>
-            {
-                var g = gameList.SelectedItem as GameRule;
-                if (g == null) return;
-                g.Preset = gamePresetBox.SelectedIndex <= 0 ? "" : (string)gamePresetBox.SelectedItem;
-                Changed(); gameList.Invalidate();
-            });
-            removeGameBtn = Btn("Remove", x, S96(214), S96(96));
-            removeGameBtn.Click += (s, e) => RemoveGame();
-            p.Controls.Add(removeGameBtn);
 
             // add a game: pick it from the open apps, or type its exe
-            var pickGame = Btn("Add running app…", S96(24), S96(283), S96(150));
+            int ay = top + listH + S96(8);
+            var pickGame = FitBtn(rules, "Add running app…", rules.Pad, CtlTop(ay), S96(140));
             pickGame.Click += (s, e) => RunningAppPicker.ShowFor(pickGame, S.Games.Select(g => g.Exe).ToList(), AddGame);
-            p.Controls.Add(pickGame);
-            Lbl(p, "or exe", S96(184), S96(289), Theme.Dim);
-            gameInput = Txt(p, S96(232), S96(285), S96(122));
+            gameInput = Txt(rules, pickGame.Right + S96(8), CtlY(ay), S96(150));
+            Cue(gameInput, "or type an exe");
             gameInput.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AddGame(gameInput.Text); e.SuppressKeyPress = true; } };
-            var add = Btn("Add", S96(362), S96(283), S96(64));
+            var add = FitBtn(rules, "Add", gameInput.Parent.Right + S96(8), CtlTop(ay), S96(64));
             add.Click += (s, e) => AddGame(gameInput.Text);
-            p.Controls.Add(add);
+            removeGameBtn = FitBtn(rules, "Remove", 0, CtlTop(ay), S96(90));
+            removeGameBtn.Click += (s, e) => RemoveGame();
+            Finish(rules, ay + RowH);
 
-            // bottom: two app lists share one editor
-            appListPick = new Segmented("Not games", "Ignore") { Bounds = new Rectangle(S96(24), S96(324), S96(220), S96(30)), Font = Font };
+            Action layRules = () =>
+            {
+                int inner = rules.Width - 2 * rules.Pad, lw = Math.Max(S96(200), (inner - S96(16)) / 2);
+                gameList.Parent.SetBounds(rules.Pad, top, lw, listH);
+                int dx = rules.Pad + lw + S96(16), dw = Math.Max(S96(120), inner - lw - S96(16));
+                details.SetBounds(dx, top, dw, listH);
+                gamePresetBox.Width = dw; gameLayoutBox.Width = dw; // full width: "(use active preset)" never truncates
+                removeGameBtn.Left = rules.Width - rules.Pad - removeGameBtn.Width;
+            };
+            rules.Resize += (s, e) => layRules();
+            layRules();
+
+            // 2. the two app lists share one editor
+            var lists = Card(p, PagePad, 0, cw, 1, "Not games & Ignore lists", "Apps that are never games, or that the overlay never shows over.");
+            int y = lists.ContentTop - S96(6);
+            appListPick = new Segmented("Not games", "Ignore") { Bounds = new Rectangle(lists.Pad, CtlTop(y), S96(240), S96(30)), Font = Font };
             appListPick.Picked += i => { editIgnore = i == 1; LoadGames(); };
-            p.Controls.Add(appListPick);
-            appListHint = Lbl(p, "", S96(24), S96(360), Theme.Dim);
-            notGameList = MakeList(p, new Rectangle(S96(24), S96(384), S96(330), S96(118)));
+            lists.Controls.Add(appListPick);
+            y += RowH;
+            int tw = MinTextW(lists);
+            appListHint = Lbl(lists, "", lists.Pad, y, Theme.Sub);
+            appListHint.AutoSize = false;
+            appListHint.Size = new Size(tw, Math.Max(WrapHeight(IgnoreHint, tw), WrapHeight(NotGamesHint, tw)));
+            y = appListHint.Bottom + S96(8);
+            int nh = S96(34) * 6 + S96(8);
+            notGameList = MakeList(lists, new Rectangle(lists.Pad, y, cw - 2 * lists.Pad, nh));
+            notGameList.Parent.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             notGameList.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveNotGame(); };
-            var pickNot = Btn("Add running app…", x, S96(384), S96(150));
+            y += nh + S96(8);
+            var pickNot = FitBtn(lists, "Add running app…", lists.Pad, CtlTop(y), S96(140));
             pickNot.Click += (s, e) => RunningAppPicker.ShowFor(pickNot, AppList, AddNotGame);
-            p.Controls.Add(pickNot);
-            notGameInput = Txt(p, x, S96(428), S96(150));
+            notGameInput = Txt(lists, pickNot.Right + S96(8), CtlY(y), S96(150));
+            Cue(notGameInput, "or type an exe");
             notGameInput.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AddNotGame(notGameInput.Text); e.SuppressKeyPress = true; } };
-            var addNot = Btn("Add", x + S96(158), S96(426), S96(64));
+            var addNot = FitBtn(lists, "Add", notGameInput.Parent.Right + S96(8), CtlTop(y), S96(64));
             addNot.Click += (s, e) => AddNotGame(notGameInput.Text);
-            p.Controls.Add(addNot);
-            var removeNot = Btn("Remove", x, S96(470), S96(96));
+            var removeNot = FitBtn(lists, "Remove", 0, CtlTop(y), S96(90));
+            removeNot.Left = cw - lists.Pad - removeNot.Width;
+            removeNot.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             removeNot.Click += (s, e) => RemoveNotGame();
-            p.Controls.Add(removeNot);
+            Finish(lists, y + RowH);
+
+            Flow(p, PageTop, new Control[] { rules }, new Control[] { lists });
         }
+
+        const string IgnoreHint = "Never show the overlay while these are in front, even over a game behind them.";
+        const string NotGamesHint = "Never treat these as games (browsers, launchers and chat apps are here already).";
 
         /// <summary>"eldenring" / "C:\Games\eldenring.exe" / "\"eldenring.exe\"" → "eldenring.exe".</summary>
         public static string CleanExe(string exe)
@@ -1055,9 +1281,7 @@ namespace Fizz
                 var nsel = notGameList.SelectedItem;
                 notGameList.Items.Clear();
                 foreach (var n in AppList.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) notGameList.Items.Add(n);
-                appListHint.Text = editIgnore
-                    ? "Never show the overlay while these are in front, even over a game behind them."
-                    : "Never treat these as games (browsers, launchers and chat apps are here already).";
+                appListHint.Text = editIgnore ? IgnoreHint : NotGamesHint;
                 if (nsel != null && notGameList.Items.Contains(nsel)) notGameList.SelectedItem = nsel;
             }
             finally { loading = false; }
@@ -1088,20 +1312,19 @@ namespace Fizz
         void BuildSessionsPage()
         {
             var p = Page("Sessions");
-            trackingCheck = Chk(p, "Track game sessions", S96(24), S96(56), (s, e) =>
+            int cw = CardW(p);
+            var track = Card(p, PagePad, 0, cw, 1, null, null);
+            int b;
+            trackingCheck = ToggleRow(track, track.ContentTop - S96(12), "Track game sessions", "Starts after a game has been in front for a minute. Keeps the last 25.", (s, e) =>
             {
                 S.SessionTracking = trackingCheck.Checked;
                 if (sessions != null) sessions.TrackingEnabled = S.SessionTracking;
                 Changed();
-            });
-            var hint = Lbl(p, "Starts after a game has been in front for a minute. Keeps the last 25.", S96(24) + trackingCheck.Width + S96(12), S96(58), Theme.Dim);
-            hint.AutoSize = true;
-            int top = S96(92);
-            sessions = new SessionsView(app.SessionStore, k)
-            {
-                Bounds = new Rectangle(S96(12), top, p.Width - S96(24), p.Height - top - S96(8)),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
-            };
+            }, out b);
+            Finish(track, b);
+
+            // KPI cards, the chart, collapsed Advanced details, Copy image and Export (SessionsView keeps 16px inside)
+            sessions = new SessionsView(app.SessionStore, k) { Bounds = new Rectangle(PagePad - S96(16), 0, cw + S96(32), S96(460)) };
             sessions.TrackingEnabled = S.SessionTracking;
             sessions.StatusMessage += ShowNote;
             sessions.ExportRequested += r =>
@@ -1118,6 +1341,17 @@ namespace Fizz
                 }
             };
             p.Controls.Add(sessions);
+
+            var flow = Flow(p, PageTop, new Control[] { track });
+            p.Relayout = w =>
+            {
+                flow(w);
+                int avail = Math.Max(S96(MinCardDip), w - 2 * PagePad);
+                int top = track.Bottom - p.AutoScrollPosition.Y + S96(4); // unscrolled
+                int h = Math.Max(S96(440), p.ClientSize.Height - top - S96(8));
+                sessions.SetBounds(PagePad - S96(16) + p.AutoScrollPosition.X, top + p.AutoScrollPosition.Y, avail + S96(32), h);
+            };
+            p.Relayout(p.ClientSize.Width);
         }
 
         /// <summary>A short note in the status bar (export done, image copied...).</summary>
@@ -1137,35 +1371,37 @@ namespace Fizz
         void BuildSensorsPage()
         {
             var p = Page("Sensors");
-            int x = S96(24), y = S96(56);
-            health = new SensorHealthCard { Scale = k, Font = Font, BackColor = Theme.Bg, Location = new Point(x, y), Width = S96(600) };
+            int cw = CardW(p);
+            health = new SensorHealthCard { Scale = k, Font = Font, BackColor = Theme.Bg, Bounds = new Rectangle(PagePad, 0, cw, S96(170)) };
             health.PawnIoAction += () => { app.RepairPawnIo(); RefreshHealth(true); };
             health.PresentMonAction += () => { app.RepairPresentMon(); RefreshHealth(true); };
             p.Controls.Add(health);
 
-            y = health.Bottom + S96(18);
-            var diag = Btn("Write diagnostics", x, y, S96(140));
+            var diagCard = Card(p, PagePad, 0, cw, 1, "Diagnostics", "A status file and a sensor dump, handy for bug reports.");
+            int y = diagCard.ContentTop - S96(6);
+            var diag = FitBtn(diagCard, "Write diagnostics", diagCard.Pad, CtlTop(y), S96(140));
             diag.Click += (s, e) => { app.WriteStatus(); app.WriteSensorDump(); Process.Start("explorer.exe", "/select,\"" + System.IO.Path.Combine(Log.Dir, "status.txt") + "\""); };
-            p.Controls.Add(diag);
-            var folder = Btn("Open data folder", x + S96(150), y, S96(140));
+            var folder = FitBtn(diagCard, "Open data folder", diag.Right + S96(8), CtlTop(y), S96(140));
             folder.Click += (s, e) => Process.Start("explorer.exe", "\"" + Log.Dir + "\"");
-            p.Controls.Add(folder);
             // the "hidden" sensor picker: a quiet link, not a big button
-            var pick = new LinkLabel { Text = "sensor picker…", AutoSize = true, Location = new Point(x + S96(310), y + 6), LinkColor = Theme.Dim, ActiveLinkColor = Theme.AccentText, LinkBehavior = LinkBehavior.HoverUnderline };
+            var pick = new LinkLabel { Text = "sensor picker…", AutoSize = true, LinkColor = Theme.Dim, ActiveLinkColor = Theme.AccentText, LinkBehavior = LinkBehavior.HoverUnderline, BackColor = Color.Transparent };
+            pick.Location = new Point(folder.Right + S96(16), y + (RowH - Font.Height) / 2);
             pick.Click += (s, e) =>
             {
                 if (picker == null || picker.IsDisposed) picker = new SensorPickerForm(app);
                 picker.Show(this);
                 picker.Activate();
             };
-            p.Controls.Add(pick);
+            diagCard.Controls.Add(pick);
+            Finish(diagCard, y + RowH);
 
-            y += S96(54);
-            Lbl(p, "Lowest latency in borderless games", x, y, Theme.Text);
-            y += S96(22);
-            var tip = Lbl(p, "Windows Settings, then System > Display > Graphics > Advanced graphics settings (or \"Change default graphics settings\"): turn on " +
-                             "\"Optimizations for windowed games\" and \"Hardware-accelerated GPU scheduling\". Add competitive games to the Games page as hidden.", x, y, Theme.Sub);
-            tip.AutoSize = false; tip.Size = new Size(S96(600), S96(66));
+            var tipCard = Card(p, PagePad, 0, cw, 1, "Lowest latency in borderless games", null);
+            var tip = Wrap(tipCard, "Windows Settings, then System > Display > Graphics > Advanced graphics settings (or \"Change default graphics settings\"): turn on " +
+                                    "\"Optimizations for windowed games\" and \"Hardware-accelerated GPU scheduling\". Add competitive games to the Games page as hidden.",
+                           tipCard.Pad, tipCard.ContentTop - S96(4), MinTextW(tipCard), Theme.Sub);
+            Finish(tipCard, tip.Bottom + S96(4));
+
+            Flow(p, PageTop, new Control[] { health }, new Control[] { diagCard }, new Control[] { tipCard });
 
             // health is only checked while this page is on screen (nothing runs in the background)
             p.VisibleChanged += (s, e) =>
@@ -1199,46 +1435,65 @@ namespace Fizz
         void BuildAppearancePage()
         {
             var p = Page("Appearance");
-            int x = S96(24), x2 = S96(150), y = S96(60);
-            Lbl(p, "The settings window and tray menu. The overlay has its own colours on the Overlay page.", x, y, Theme.Dim);
+            int cw = CardW(p);
 
-            y += S96(40);
-            Lbl(p, "Theme", x, y + 7, Theme.Text);
-            themePick = new Segmented("Dark", "OLED", "Light") { Bounds = new Rectangle(x2, y, S96(276), S96(34)), Font = Font };
-            themePick.Index = (int)Theme.Mode;
-            themePick.Picked += i => BeginInvoke(new Action(() => app.ThemeChanged((ThemeMode)i, currentPage, Location)));
-            p.Controls.Add(themePick);
+            // 1. theme: three live mini previews
+            var themeCard = Card(p, PagePad, 0, cw, 1, "Theme", "The settings window and tray menu. The overlay keeps its own look.");
+            int y = themeCard.ContentTop - S96(4), th = S96(116);
+            var cards = new List<ThemeCard>();
+            foreach (var m in new[] { ThemeMode.Oled, ThemeMode.Dark, ThemeMode.Light })
+            {
+                var mode = m;
+                var tc = new ThemeCard(Palette.For(m), m == ThemeMode.Oled ? "OLED" : m == ThemeMode.Dark ? "Dark" : "Light", k) { Font = Font, Selected = Theme.Mode == m };
+                tc.Picked += () => BeginInvoke(new Action(() => app.ThemeChanged(mode, currentPage, Location)));
+                themeCard.Controls.Add(tc);
+                cards.Add(tc);
+            }
+            Action layThemes = () =>
+            {
+                int inner = themeCard.Width - 2 * themeCard.Pad, g = S96(12), each = (inner - 2 * g) / 3;
+                for (int i = 0; i < 3; i++) cards[i].SetBounds(themeCard.Pad + i * (each + g), y, i == 2 ? inner - 2 * (each + g) : each, th);
+            };
+            themeCard.Resize += (s, e) => layThemes();
+            layThemes();
+            Finish(themeCard, y + th + S96(6));
 
-            y += S96(56);
-            Lbl(p, "Accent", x, y + 8, Theme.Text);
-            appAccentRow = new SwatchRow { Location = new Point(x2 - S96(6), y - S96(2)), Height = S96(36), BackColor = Theme.Bg };
+            // 2. accent, UI zoom, Smooth UI
+            var feel = Card(p, PagePad, 0, cw, 1, "Look and feel", null);
+            int lx = LabelColumn(feel, "Accent", "UI zoom"), tw = MinTextW(feel) + feel.Pad - lx;
+            y = feel.ContentTop - S96(6);
+            RowLabel(feel, "Accent", feel.Pad, y);
+            appAccentRow = new SwatchRow { Gap = S96(8), Location = new Point(lx - S96(2), y + (RowH - S96(30)) / 2), Height = S96(30), BackColor = Theme.Card };
             appAccentRow.Width = appAccentRow.PreferredWidth;
             appAccentRow.Value = Theme.Accent;
             appAccentRow.Picked += (s, e) => { var c = appAccentRow.Value; BeginInvoke(new Action(() => app.AppAccentChanged(c, currentPage, Location))); };
-            p.Controls.Add(appAccentRow);
-            Lbl(p, "The last circle opens a custom colour picker.", x2, y + S96(40), Theme.Dim);
+            feel.Controls.Add(appAccentRow);
+            y += RowH;
+            var accentHint = Wrap(feel, "The + circle opens a custom colour picker.", lx, y - S96(6), tw, Theme.Dim);
+            y = accentHint.Bottom + S96(8);
+            feel.Dividers.Add(y);
+            y += S96(6);
 
-            y += S96(84);
-            Lbl(p, "UI zoom", x, y + 7, Theme.Text);
-            var zOut = new RoundButton { Sign = '-', ForeColor = Theme.Text, Bounds = new Rectangle(x2, y, S96(34), S96(32)) };
-            zoomValue = new Label { Text = Theme.UiZoom + "%", AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Text, BackColor = Color.Transparent, Bounds = new Rectangle(x2 + S96(38), y, S96(64), S96(32)) };
-            var zIn = new RoundButton { Sign = '+', ForeColor = Theme.Text, Bounds = new Rectangle(x2 + S96(106), y, S96(34), S96(32)) };
-            var zReset = Btn("Reset", x2 + S96(150), y + S96(1), 0);
-            ((RoundButton)zReset).FitWidth(S96(72));
+            RowLabel(feel, "UI zoom", feel.Pad, y);
+            var zOut = new RoundButton { Sign = '-', ForeColor = Theme.Text, Bounds = new Rectangle(lx, CtlTop(y), S96(34), S96(30)) };
+            zoomValue = new Label { Text = Theme.UiZoom + "%", AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Text, BackColor = Color.Transparent, UseMnemonic = false, Bounds = new Rectangle(zOut.Right + S96(4), CtlTop(y), S96(64), S96(30)) };
+            var zIn = new RoundButton { Sign = '+', ForeColor = Theme.Text, Bounds = new Rectangle(zoomValue.Right + S96(4), CtlTop(y), S96(34), S96(30)) };
+            feel.Controls.AddRange(new Control[] { zOut, zoomValue, zIn });
+            var zReset = FitBtn(feel, "Reset", zIn.Right + S96(12), CtlTop(y), S96(72));
             zOut.Click += (s, e) => QueueZoom(ZoomKeys.Apply(pendingZoom, -1));
             zIn.Click += (s, e) => QueueZoom(ZoomKeys.Apply(pendingZoom, 1));
             zReset.Click += (s, e) => QueueZoom(Theme.ZoomDefault);
-            p.Controls.AddRange(new Control[] { zOut, zoomValue, zIn, zReset });
-            Lbl(p, "80% to 150%. Ctrl+= and Ctrl+- work anywhere in this window, Ctrl+0 resets.", x2, y + S96(40), Theme.Dim);
+            y += RowH;
+            var zoomHint = Wrap(feel, "80% to 150%. Ctrl+= and Ctrl+- work anywhere in this window, Ctrl+0 resets.", lx, y - S96(6), tw, Theme.Dim);
+            y = zoomHint.Bottom + S96(8);
+            feel.Dividers.Add(y);
+            y += S96(2);
 
-            y += S96(84);
-            smoothUi = Chk(p, "Smooth UI (animations in this window)", x, y, (s, e) => app.SmoothUiChanged(smoothUi.Checked));
-            Lbl(p, "Turned off automatically when Windows' \"Animation effects\" is off.", x + S96(44), y + S96(28), Theme.Dim);
+            int b;
+            smoothUi = ToggleRow(feel, y, "Smooth UI", "Animations in this window. Off by itself when Windows' \"Animation effects\" is off.", (s, e) => app.SmoothUiChanged(smoothUi.Checked), out b);
+            Finish(feel, b);
 
-            // the in-app logo follows the accent (drawn at 4x and scaled down, so it stays crisp at any size)
-            y += S96(78);
-            var card = new LogoCard(k) { Bounds = new Rectangle(x, y, S96(400), S96(92)), BackColor = Theme.Bg, Font = Font };
-            p.Controls.Add(card);
+            Flow(p, PageTop, new Control[] { themeCard }, new Control[] { feel });
         }
 
         // ================= Advanced =================
@@ -1246,27 +1501,64 @@ namespace Fizz
         void BuildAdvancedPage()
         {
             var p = Page("Advanced");
-            int x = S96(24), x2 = S96(170), y = S96(60);
-            startWin = Chk(p, "Start with Windows (runs as admin via a scheduled task, no UAC prompt)", x, y, (s, e) => app.StartWithWindowsChanged(startWin.Checked));
-            y += S96(28);
-            summaryCheck = Chk(p, "Session summaries (only for games you turn it on for, on the Games page)", x, y, (s, e) => { S.SessionSummary = summaryCheck.Checked; Changed(); });
-            y += S96(28);
-            csvCheck = Chk(p, "Log stats to a CSV file per game session", x, y, (s, e) => { S.CsvLog = csvCheck.Checked; Changed(); });
-            var openLogs = new LinkLabel { Text = "open logs", AutoSize = true, Location = new Point(csvCheck.Right + S96(8), y + 1), LinkColor = Theme.AccentText, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline };
+            int cw = CardW(p), b;
+
+            var startCard = Card(p, PagePad, 0, cw, 1, "Startup", null);
+            startWin = ToggleRow(startCard, startCard.ContentTop - S96(12), "Start with Windows", "Runs as admin through a scheduled task, so there is no UAC prompt.", (s, e) => app.StartWithWindowsChanged(startWin.Checked), out b);
+            Finish(startCard, b);
+
+            var dataCard = Card(p, PagePad, 0, cw, 1, "Summaries & logs", null);
+            summaryCheck = ToggleRow(dataCard, dataCard.ContentTop - S96(12), "Session summaries", "Only for games you turn it on for, on the Games page.", (s, e) => { S.SessionSummary = summaryCheck.Checked; Changed(); }, out b);
+            dataCard.Dividers.Add(b + S96(2));
+            int csvY = b + S96(4);
+            csvCheck = ToggleRow(dataCard, csvY, "Log stats to a CSV file", "One file per game session.", (s, e) => { S.CsvLog = csvCheck.Checked; Changed(); }, out b);
+            var openLogs = new LinkLabel { Text = "Open logs", AutoSize = true, LinkColor = Theme.AccentText, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, BackColor = Color.Transparent };
+            openLogs.Location = new Point(cw - dataCard.Pad - openLogs.PreferredWidth, csvY + S96(13));
+            openLogs.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             openLogs.Click += (s, e) => { string d = System.IO.Path.Combine(Log.Dir, "logs"); System.IO.Directory.CreateDirectory(d); Process.Start("explorer.exe", "\"" + d + "\""); };
-            p.Controls.Add(openLogs);
+            dataCard.Controls.Add(openLogs);
+            Finish(dataCard, b);
 
-            y += S96(44);
-            Lbl(p, "Updates", x, y, Theme.Text);
-            Lbl(p, "You have Fizz " + Updater.Current.ToString(3) + ".", x2 - S96(40), y, Theme.Dim);
-            y += S96(28);
-            var check = new RoundButton { Text = "Check for updates", Font = Font, Bounds = new Rectangle(x, y, S96(170), S96(32)) };
-            var updateNote = Lbl(p, "", x + S96(182), y + S96(7), Theme.Sub);
+            var upd = Card(p, PagePad, 0, cw, 1, "Updates", "You have Fizz " + Updater.Current.ToString(3) + ".");
+            int y = upd.ContentTop - S96(6);
+            var check = FitBtn(upd, "Check for updates", upd.Pad, CtlTop(y), S96(150));
+            var updateNote = Lbl(upd, "", check.Right + S96(12), y + (RowH - Font.Height) / 2, Theme.Sub);
+            updateNote.AutoSize = false; updateNote.AutoEllipsis = true;
+            updateNote.Size = new Size(cw - upd.Pad - updateNote.Left, Font.Height + S96(2));
+            updateNote.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             check.Click += (s, e) => app.CheckForUpdates(true, t => { if (!updateNote.IsDisposed) updateNote.Text = t; });
-            p.Controls.Add(check);
-            y += S96(44);
-            autoUpdate = Chk(p, "Check for updates automatically (once a day)", x, y, (s, e) => { app.AutoUpdateCheckChanged(autoUpdate.Checked); Changed(); });
+            y += RowH;
+            upd.Dividers.Add(y + S96(2));
+            autoUpdate = ToggleRow(upd, y + S96(4), "Check automatically", "Once a day.", (s, e) => { app.AutoUpdateCheckChanged(autoUpdate.Checked); Changed(); }, out b);
+            Finish(upd, b);
 
+            var resetCard = Card(p, PagePad, 0, cw, 1, "Reset", null);
+            y = resetCard.ContentTop - S96(6);
+            var resetWin = FitBtn(resetCard, "Reset window size and zoom", resetCard.Pad, CtlTop(y), S96(180));
+            resetWin.Click += (s, e) => ResetWindow();
+            y += RowH;
+            var resetHint = Wrap(resetCard, "Back to 940 x 680 at 100% zoom, centred on your main screen. Shortcuts reset on the Shortcuts page.", resetCard.Pad, y - S96(4), MinTextW(resetCard), Theme.Sub);
+            Finish(resetCard, resetHint.Bottom);
+
+            // About: the accent-coloured logo, name and version (sizes itself, so its text never clips)
+            var about = new LogoCard(k) { Bounds = new Rectangle(PagePad, 0, cw, S96(96)), BackColor = Theme.Bg, Font = Font };
+            p.Controls.Add(about);
+
+            Flow(p, PageTop, new Control[] { startCard }, new Control[] { dataCard }, new Control[] { upd }, new Control[] { resetCard }, new Control[] { about });
+        }
+
+        bool placementReset;
+
+        /// <summary>Forget the saved size, place and zoom: the window comes back at 940 x 680, 100%, centred.</summary>
+        void ResetWindow()
+        {
+            placementReset = true;
+            S.WindowX = S.WindowY = S.WindowW = S.WindowH = 0;
+            S.WindowMaximized = false;
+            Changed();
+            string page = currentPage;
+            if (Theme.UiZoom != Theme.ZoomDefault) BeginInvoke(new Action(() => app.UiZoomChanged(Theme.ZoomDefault, page)));
+            else BeginInvoke(new Action(() => app.RebuildSettings(page, Location)));
         }
 
         static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };
@@ -1285,11 +1577,9 @@ namespace Fizz
         void BuildShortcutsPage()
         {
             var p = Page("Shortcuts");
-            int x = S96(24), y = S96(56);
-            Lbl(p, "Click a shortcut, then press the keys. Esc cancels, Backspace clears.", x, y, Theme.Sub);
-            y += S96(32);
-            int rowH = S96(76), cw = Math.Max(S96(480), p.ClientSize.Width - 2 * x);
-            var card = shortcutCard = Card(p, x, y, cw, 0, "Global shortcuts", "They work anywhere, even while a game is in front.");
+            int x = PagePad, y = 0;
+            int rowH = S96(76), cw = CardW(p);
+            var card = shortcutCard = Card(p, x, y, cw, 0, "Global shortcuts", "They work anywhere, even in a game. Click a box, then press the keys.");
             int top = card.ContentTop - S96(4);
             var boxes = new HotkeyBox[3];
             for (int i = 0; i < 3; i++)
@@ -1313,16 +1603,17 @@ namespace Fizz
                 warn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             }
             hkToggle = boxes[0]; hkLayout = boxes[1]; hkPreset = boxes[2];
-            card.Height = top + 3 * rowH + S96(4);
-
-            y = card.Bottom + S96(16);
-            var reset = Btn("Reset all shortcuts", x, y, 0);
-            ((RoundButton)reset).FitWidth(S96(150));
+            y = top + 3 * rowH;
+            card.Dividers.Add(y);
+            y += S96(6);
+            var reset = FitBtn(card, "Reset all shortcuts", card.Pad, CtlTop(y), S96(150));
             reset.Click += (s, e) => ResetShortcuts();
-            p.Controls.Add(reset);
-            Lbl(p, "Back to " + string.Join(", ", HotkeyDefaults) + ".", reset.Right + S96(12), y + S96(7), Theme.Dim);
+            var resetHint = Lbl(card, "Back to " + string.Join(", ", HotkeyDefaults) + ".", reset.Right + S96(12), y + (RowH - Font.Height) / 2, Theme.Dim);
+            resetHint.AutoSize = false; resetHint.AutoEllipsis = true;
+            resetHint.Size = new Size(Math.Max(S96(40), cw - card.Pad - resetHint.Left), Font.Height + S96(2));
+            resetHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Finish(card, y + RowH);
 
-            y = reset.Bottom + S96(28);
             var inWin = Card(p, x, y, cw, 0, "In this window", "Zoom the settings window (also on the Appearance page).");
             int iy = inWin.ContentTop - S96(4);
             string[,] local = { { "Zoom in", "Ctrl+=  or  Ctrl+wheel up" }, { "Zoom out", "Ctrl+-  or  Ctrl+wheel down" }, { "Reset zoom", "Ctrl+0" } };
@@ -1335,14 +1626,9 @@ namespace Fizz
                 keys.Left = cw - inWin.Pad - keys.PreferredWidth;
                 keys.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             }
-            inWin.Height = iy + 3 * S96(40) + S96(6);
+            Finish(inWin, iy + 3 * S96(40) - S96(4));
 
-            p.Relayout = w =>
-            {
-                int cardW = Math.Max(S96(480), w - 2 * x);
-                shortcutCard.Width = cardW;
-                inWin.Width = cardW;
-            };
+            Flow(p, PageTop, new Control[] { card }, new Control[] { inWin });
         }
 
         /// <summary>A flat matte card on <paramref name="parent"/> with a title and a one-line subtitle.</summary>
@@ -1480,37 +1766,66 @@ namespace Fizz
         }
     }
 
-    /// <summary>A small card with the accent-coloured Fizz logo and the version.</summary>
+    /// <summary>The About card: accent-coloured Fizz logo, name, version and tagline. Sizes its height to its text.</summary>
     internal sealed class LogoCard : Control
     {
+        internal const string Name_ = "Fizz 2.0.0";
+        internal const string Tagline = "A minimal in-game overlay. No hooks, nothing injected.";
         readonly float k;
         Bitmap logo;
         Color logoColor;
         Font big, small;
         public LogoCard(float scale)
         {
-            k = scale;
+            k = scale <= 0 ? 1f : scale;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
         int S(float v) { return (int)Math.Round(v * k); }
+
+        void Fonts() { if (big == null) { big = Theme.UiTitle(15f); small = Theme.Ui(9.5f); } }
+
+        int LogoSize { get { return S(56); } }
+        int TextX { get { return S(16) + LogoSize + S(16); } }
+        int TextW { get { return Math.Max(S(60), Width - TextX - S(16)); } }
+
+        /// <summary>Height that fits the logo and the (wrapped) text at the current width.</summary>
+        public int NeededHeight
+        {
+            get
+            {
+                Fonts();
+                int textH = big.Height + S(4) + TextRenderer.MeasureText(Tagline, small, new Size(TextW, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
+                return Math.Max(LogoSize, textH) + 2 * S(18);
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            int h = NeededHeight;
+            if (Height != h) Height = h;
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-            Surface.Card(g, new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), S(10), Theme.Card);
-            int size = Height - S(28);
+            var st = Ui.Smooth(g);
+            Surface.Card(g, Ui.StrokeRect(Width, Height), S(10), Theme.Card, Theme.Hairline.IsEmpty ? Theme.Border : Theme.Hairline);
+            g.Restore(st);
+            int size = LogoSize;
             if (logo == null || logoColor != Theme.Accent || logo.Width != size)
             {
                 if (logo != null) logo.Dispose();
                 logo = Surface.Logo(size, Theme.Accent);
                 logoColor = Theme.Accent;
             }
-            g.DrawImageUnscaled(logo, S(14), S(14));
-            if (big == null) { big = Theme.UiTitle(15f); small = Theme.Ui(9.5f); }
-            int tx = S(14) + size + S(14);
-            TextRenderer.DrawText(g, "Fizz 2.0.0", big, new Point(tx, S(18)), Theme.Text, TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, "A minimal in-game overlay. No hooks, nothing injected.", small, new Point(tx, S(52)), Theme.Sub, TextFormatFlags.NoPadding);
+            g.DrawImageUnscaled(logo, S(16), (Height - size) / 2);
+            Fonts();
+            int smallH = TextRenderer.MeasureText(Tagline, small, new Size(TextW, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
+            int ty = (Height - (big.Height + S(4) + smallH)) / 2;
+            TextRenderer.DrawText(g, Name_, big, new Rectangle(TextX, ty, TextW, big.Height), Theme.Text, TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, Tagline, small, new Rectangle(TextX, ty + big.Height + S(4), TextW, smallH + 2), Theme.Sub, TextFormatFlags.NoPadding | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
         protected override void Dispose(bool disposing)
         {
@@ -1540,16 +1855,19 @@ namespace Fizz
         public SensorPickerForm(FizzApp app)
         {
             this.app = app;
-            using (var g = CreateGraphics()) k = g.DpiX / 96f;
+            using (var g = CreateGraphics()) k = g.DpiX / 96f * Theme.Zoom;
             Text = "Fizz sensor picker";
             Icon = Theme.LoadIcon(32);
             BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Theme.Ui(10f);
             FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(S96(620), S96(470));
-
-            Controls.Add(new Label { Text = "Temperature sensors (live). Pick one if a default reads wrong. Picking a GPU sensor also makes that GPU the source for GPU load, clock, power and VRAM.", AutoSize = false, Bounds = new Rectangle(S96(14), S96(10), S96(590), S96(36)), ForeColor = Theme.Sub });
-            list = new DarkList(S96(26)) { Bounds = new Rectangle(S96(14), S96(52), S96(592), S96(300)) };
+            int pad = S96(20), w = S96(640) - 2 * pad;
+            const string intro = "Temperature sensors (live). Pick one if a default reads wrong. Picking a GPU sensor also makes that GPU the source for GPU load, clock, power and VRAM.";
+            var introL = new Label { Text = intro, AutoSize = false, ForeColor = Theme.Sub, BackColor = Theme.Bg, UseMnemonic = false };
+            introL.Bounds = new Rectangle(pad, S96(16), w, TextRenderer.MeasureText(intro, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + S96(2));
+            Controls.Add(introL);
+            var host = new ListHost(new DarkList(S96(32)) { Font = Font }, k) { Bounds = new Rectangle(pad, introL.Bottom + S96(12), w, S96(32) * 8 + S96(8)) };
+            list = host.List;
             list.TextOf = o => { var x = (SensorInfo)o; return x.Hardware + "  ·  " + x.Name; };
             list.SubTextOf = o =>
             {
@@ -1557,15 +1875,19 @@ namespace Fizz
                 string tag = x.Identifier == app.Settings.CpuTempSensor.Identifier ? "CPU pick   " : x.Identifier == app.Settings.GpuTempSensor.Identifier ? "GPU pick   " : "";
                 return tag + (float.IsNaN(x.Value) ? "--" : x.Value.ToString("0.0") + " °C");
             };
-            Controls.Add(list);
+            Controls.Add(host);
 
-            current = new Label { AutoSize = false, Bounds = new Rectangle(S96(14), S96(360), S96(592), S96(40)), ForeColor = Theme.Text };
+            current = new Label { AutoSize = false, Bounds = new Rectangle(pad, host.Bottom + S96(12), w, Font.Height * 2 + S96(6)), ForeColor = Theme.Text, UseMnemonic = false };
             Controls.Add(current);
 
-            AddBtn("Use for CPU temp", S96(14), () => Pick(true));
-            AddBtn("Use for GPU temp", S96(150), () => Pick(false));
-            AddBtn("CPU: automatic", S96(286), () => { app.Settings.CpuTempSensor = new SensorPick(); app.SettingsChanged(); });
-            AddBtn("GPU: automatic", S96(422), () => { app.Settings.GpuTempSensor = new SensorPick(); app.SettingsChanged(); });
+            int by = current.Bottom + S96(12), bx = pad;
+            bx = AddBtn("Use for CPU temp", bx, by, () => Pick(true));
+            bx = AddBtn("Use for GPU temp", bx, by, () => Pick(false));
+            bx = AddBtn("CPU: automatic", bx, by, () => { app.Settings.CpuTempSensor = new SensorPick(); app.SettingsChanged(); });
+            bx = AddBtn("GPU: automatic", bx, by, () => { app.Settings.GpuTempSensor = new SensorPick(); app.SettingsChanged(); });
+            ClientSize = new Size(Math.Max(S96(640), bx - S96(8) + pad), by + S96(30) + pad);
+            var ownFont = Font;
+            FormClosed += (s, e) => SettingsForm.BeginInvokeDispose(new[] { ownFont });
 
             if (IsHandleCreated) Ui.DarkTitleBar(this); // the DPI check above already created the window
             app.CatalogWanted = true;
@@ -1575,11 +1897,14 @@ namespace Fizz
             Reload();
         }
 
-        void AddBtn(string text, int x, Action a)
+        /// <returns>Where the next button starts.</returns>
+        int AddBtn(string text, int x, int y, Action a)
         {
-            var b = new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.ControlBg, Bounds = new Rectangle(x, S96(420), S96(128), S96(30)) };
+            var b = new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.ControlBg, Font = Font, Bounds = new Rectangle(x, y, S96(120), S96(30)) };
+            b.Width = b.FitWidth(S96(120));
             b.Click += (s, e) => { try { a(); Reload(); } catch (Exception ex) { Log.Error("Picker", ex); } };
             Controls.Add(b);
+            return b.Right + S96(8);
         }
 
         void Pick(bool cpu)

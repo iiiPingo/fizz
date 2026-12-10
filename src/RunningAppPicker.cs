@@ -96,6 +96,7 @@ namespace Fizz
         {
             float scale = 1f;
             try { using (var g = anchor.CreateGraphics()) scale = g.DpiX / 96f; } catch { }
+            scale *= Theme.Zoom; // same size as the settings window
             var p = new RunningAppPicker(scale, alreadyListed, picked);
             TextInputs.Attach(p.SearchBox); // Ctrl+Backspace, Ctrl+A, multi-step undo in the search / manual box
             Point at = anchor.PointToScreen(new Point(0, anchor.Height + 2));

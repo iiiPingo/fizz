@@ -45,7 +45,7 @@ namespace Fizz
             BackColor = Theme.Bg;
             ForeColor = Theme.Text;
             Font = Theme.Ui(10f);
-            using (var g = CreateGraphics()) k = g.DpiX / 96f;
+            using (var g = CreateGraphics()) k = g.DpiX / 96f * Theme.Zoom; // monitor DPI x UI zoom
 
             hex.BorderStyle = BorderStyle.None;
             hex.BackColor = Theme.ControlBg;
@@ -97,7 +97,7 @@ namespace Fizz
             if (m.Msg == WM_DPICHANGED)
             {
                 int dpi = m.WParam.ToInt32() & 0xFFFF;
-                if (dpi > 0) k = dpi / 96f;
+                if (dpi > 0) k = dpi / 96f * Theme.Zoom;
                 try
                 {
                     var r = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));

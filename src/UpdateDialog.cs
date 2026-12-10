@@ -26,7 +26,7 @@ namespace Fizz
         public UpdateDialog(ReleaseInfo r, Version current)
         {
             release = r ?? new ReleaseInfo { Tag = "", Body = "" };
-            using (var g = CreateGraphics()) k = g.DpiX / 96f;
+            using (var g = CreateGraphics()) k = g.DpiX / 96f * Theme.Zoom; // monitor DPI x UI zoom
             Text = "Fizz update";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -79,7 +79,7 @@ namespace Fizz
             if (m.Msg == 0x02E0) // WM_DPICHANGED: take Windows' suggested rect, rescale
             {
                 int dpi = (int)((long)m.WParam & 0xFFFF);
-                if (dpi > 0) k = dpi / 96f;
+                if (dpi > 0) k = dpi / 96f * Theme.Zoom;
                 var rc = (Native.RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Native.RECT));
                 Bounds = new Rectangle(rc.Left, rc.Top, rc.Width, rc.Height);
                 LayoutAll();

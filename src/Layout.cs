@@ -74,6 +74,8 @@ namespace Fizz
         readonly float k;
         public string Title, Subtitle;
         public Font TitleFont, SubFont;
+        /// <summary>Height the card's rows need (side-by-side cards are stretched to the tallest, then restored).</summary>
+        public int NaturalHeight;
         /// <summary>Y positions (in card pixels) of hairlines between rows.</summary>
         public readonly List<int> Dividers = new List<int>();
 
@@ -136,6 +138,84 @@ namespace Fizz
                 }
             }
         }
+    }
+
+    /// <summary>A clickable mini preview of one theme (OLED, Dark or Light) for the Appearance page.</summary>
+    internal sealed class ThemeCard : Control
+    {
+        readonly Palette pal;
+        readonly float k;
+        readonly TweenFloat hot;
+        public bool Selected;
+        public event Action Picked;
+
+        public ThemeCard(Palette pal, string name, float scale)
+        {
+            this.pal = pal;
+            k = scale <= 0 ? 1f : scale;
+            Text = name;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand;
+            hot = new TweenFloat(this, 0f, 140);
+            hot.Changed += Invalidate;
+        }
+
+        public Palette Palette { get { return pal; } }
+
+        float S(float v) { return v * k; }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot.Start(1f); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot.Start(0f); }
+        protected override void OnClick(EventArgs e) { base.OnClick(e); var h = Picked; if (h != null && !Selected) h(); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Ui.ParentBg(g, this);
+            var st = Ui.Smooth(g);
+            float labelH = Font.Height + S(10);
+            var outer = Ui.StrokeRect(Width, Height);
+            Color edge = Selected ? Theme.Accent : Theme.Mix(Theme.Border, Theme.EdgeHover, hot.Value);
+            Ui.Fill(g, outer, Theme.Mix(Theme.ControlBg, Theme.ControlHover, Selected ? 0f : hot.Value * 0.6f), S(10));
+            Ui.Stroke(g, outer, edge, S(10), Selected ? 2f : 1f);
+
+            // the mini window: side menu, a card with two text lines, an accent switch
+            var win = new RectangleF(S(10) + 0.5f, S(10) + 0.5f, Width - S(20) - 1, Height - labelH - S(14));
+            if (win.Width > 4 && win.Height > 4)
+            {
+                Ui.Fill(g, win, pal.Bg, S(6));
+                Ui.Stroke(g, win, pal.Mode == ThemeMode.Light ? pal.Border : pal.Hairline, S(6));
+                var nav = new RectangleF(win.X + 1, win.Y + 1, win.Width * 0.24f, win.Height - 2);
+                using (var b = new SolidBrush(pal.Nav)) g.FillRectangle(b, nav.X + S(2), nav.Y + S(2), nav.Width - S(2), nav.Height - S(4));
+                var card = new RectangleF(nav.Right + S(8), win.Y + S(8), win.Right - nav.Right - S(16), win.Height - S(16));
+                if (card.Width > 8 && card.Height > 8)
+                {
+                    Ui.Fill(g, card, pal.Card, S(4));
+                    float lh = Math.Max(2f, S(4));
+                    Ui.Fill(g, new RectangleF(card.X + S(8), card.Y + S(8), card.Width * 0.55f, lh), pal.Text, lh / 2);
+                    Ui.Fill(g, new RectangleF(card.X + S(8), card.Y + S(8) + lh * 2.2f, card.Width * 0.38f, lh), pal.Sub, lh / 2);
+                    float th = S(10), tw = S(18);
+                    Ui.Fill(g, new RectangleF(card.Right - tw - S(8), card.Bottom - th - S(8), tw, th), Theme.Accent, th / 2);
+                }
+            }
+            g.Restore(st);
+            var lr = new Rectangle(S96i(12), Height - (int)labelH, Width - S96i(24), (int)labelH - S96i(4));
+            TextRenderer.DrawText(g, Text, Font, lr, Selected ? Theme.Text : Theme.Sub,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (Selected)
+            {
+                // a small check dot on the right of the name
+                float d = S(8);
+                using (var b = new SolidBrush(Theme.Accent)) { Ui.Smooth(g); g.FillEllipse(b, Width - S(14) - d, lr.Y + (lr.Height - d) / 2f, d, d); }
+            }
+        }
+
+        int S96i(float v) { return (int)Math.Round(v * k); }
     }
 
     /// <summary>In-window zoom shortcuts (Ctrl+= / Ctrl+- / Ctrl+0 and their number-pad twins).</summary>
