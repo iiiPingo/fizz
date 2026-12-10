@@ -1510,6 +1510,7 @@ namespace Fizz
             // 1. theme: three live mini previews
             var themeCard = Card(p, PagePad, 0, cw, 1, "Theme", "The settings window and tray menu. The overlay keeps its own look.");
             int y = themeCard.ContentTop - S96(4), th = S96(116);
+            int cardsTop = y; // its own copy: y moves on below, and the resize lambda must not follow it
             var cards = new List<ThemeCard>();
             foreach (var m in new[] { ThemeMode.Oled, ThemeMode.Dark, ThemeMode.Light })
             {
@@ -1522,7 +1523,7 @@ namespace Fizz
             Action layThemes = () =>
             {
                 int inner = themeCard.Width - 2 * themeCard.Pad, g = S96(12), each = (inner - 2 * g) / 3;
-                for (int i = 0; i < 3; i++) cards[i].SetBounds(themeCard.Pad + i * (each + g), y, i == 2 ? inner - 2 * (each + g) : each, th);
+                for (int i = 0; i < 3; i++) cards[i].SetBounds(themeCard.Pad + i * (each + g), cardsTop, i == 2 ? inner - 2 * (each + g) : each, th);
             };
             themeCard.Resize += (s, e) => layThemes();
             layThemes();
