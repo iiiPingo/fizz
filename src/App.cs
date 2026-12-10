@@ -87,9 +87,12 @@ namespace Fizz
         public volatile bool CatalogWanted;
 
         // sampler → UI
+        long lastSampleTicks;      // when the sampler last finished a round (Interlocked)
+        bool staleLogged;
         readonly object snapGate = new object();
         readonly Snapshot sampled = new Snapshot();
         readonly Snapshot ui = new Snapshot();
+        readonly Snapshot staleBlank = new Snapshot();
 
         // game state (UI thread)
         int gamePid;
@@ -500,7 +503,7 @@ namespace Fizz
             bool pickerOpen = CatalogWanted;
             bool wasActive = samplerActive;
             samplerActive = show || sessionActive || pickerOpen;
-            if (samplerActive && !wasActive) samplerWake.Set();
+            if (samplerActive && !wasActive) { Interlocked.Exchange(ref lastSampleTicks, now); samplerWake.Set(); }
             pmWanted = now - lastCandidateTicks < Freq * 60 || sessionActive || Settings.AlwaysShow || preview;
             gameInFrontFlag = gameShown || fullCandidate;
             Need need = show ? NeedsFor(preset) : Need.None;
@@ -512,6 +515,13 @@ namespace Fizz
             if (show)
             {
                 lock (snapGate) ui.CopyFrom(sampled);
+                // a hung sensor or PresentMon read must never freeze the numbers on screen: show "--" until it recovers
+                if (SampleGuard.IsStale(Interlocked.Read(ref lastSampleTicks), now, Freq, sampleMs))
+                {
+                    ui.CopyFrom(staleBlank);
+                    if (!staleLogged) { staleLogged = true; Log.Warn("Sampler hasn't reported for a while; showing -- until it recovers"); }
+                }
+                else staleLogged = false;
                 ui.Game = GameLabel(gamePid != 0 ? gameExe : fg.Exe);
                 BuildContent(preset, now);
                 IntPtr mon = Settings.MainScreenOnly ? PrimaryMonitor() : fg.Monitor;
@@ -790,6 +800,7 @@ namespace Fizz
                         work.Fps = fr.Fps; work.Low1 = fr.Low1; work.FrameTime = fr.FrameTime; work.PresentMode = fr.Mode;
                         if (sessionActiveFlag) Frames.AddSessionTemps(work.GpuTemp, work.CpuTemp);
                         lock (snapGate) sampled.CopyFrom(work);
+                        Interlocked.Exchange(ref lastSampleTicks, Stopwatch.GetTimestamp());
 
                         // optional per-game CSV (Stage 2)
                         string want = csvPath;
@@ -1031,6 +1042,23 @@ namespace Fizz
             }
             catch (Exception ex) { Log.Error("Exit", ex); }
             base.ExitThreadCore();
+        }
+    }
+
+    /// <summary>
+    /// Stale-value guard: the sampler thread reads LibreHardwareMonitor and PresentMon off the UI thread. If a read
+    /// hangs, the overlay shows "--" instead of frozen numbers (and the UI never waits on it).
+    /// </summary>
+    internal static class SampleGuard
+    {
+        public const int MinStaleMs = 5000;
+
+        /// <summary>True when the last finished sample is older than max(5 s, 6 sample periods).</summary>
+        public static bool IsStale(long lastSampleTicks, long nowTicks, long freq, int sampleMs)
+        {
+            if (lastSampleTicks == 0) return false; // no sample yet: values are already "--"
+            long limitMs = Math.Max(MinStaleMs, 6L * Math.Max(250, sampleMs));
+            return (nowTicks - lastSampleTicks) * 1000 / freq > limitMs;
         }
     }
 }

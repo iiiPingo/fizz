@@ -114,6 +114,7 @@ namespace Fizz
                 Log.Warn(Problem);
                 return;
             }
+            KillOrphansOnce(exe);
             try
             {
                 accessDenied = false;
@@ -187,21 +188,66 @@ namespace Fizz
             catch (Exception ex) { Log.Throttled("pm-read", "PresentMon reader ended: " + ex.Message, 60); }
         }
 
+        /// <summary>
+        /// PresentMon joins a Job Object with KILL_ON_JOB_CLOSE: Windows closes our handle when Fizz exits for any reason
+        /// (even a crash or Task Manager), and that kills PresentMon too, so it can never be left running on its own.
+        /// </summary>
         void AddToJob(Process p)
         {
             try
             {
                 if (job == IntPtr.Zero)
                 {
-                    job = Native.CreateJobObject(IntPtr.Zero, null);
+                    IntPtr j = Native.CreateJobObject(IntPtr.Zero, null);
+                    if (j == IntPtr.Zero) { Log.Throttled("pm-job", "PresentMon job object: CreateJobObject failed (" + Marshal.GetLastWin32Error() + ")", 600); return; }
                     var info = new Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
                     info.BasicLimitInformation.LimitFlags = Native.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                    Native.SetInformationJobObject(job, Native.JobObjectExtendedLimitInformation, ref info,
-                        Marshal.SizeOf(typeof(Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION)));
+                    if (!Native.SetInformationJobObject(j, Native.JobObjectExtendedLimitInformation, ref info,
+                        Marshal.SizeOf(typeof(Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION))))
+                    {
+                        Log.Throttled("pm-job", "PresentMon job object: SetInformationJobObject failed (" + Marshal.GetLastWin32Error() + ")", 600);
+                        Native.CloseHandle(j);
+                        return;
+                    }
+                    job = j;
                 }
-                Native.AssignProcessToJobObject(job, p.Handle);
+                if (!Native.AssignProcessToJobObject(job, p.Handle))
+                    Log.Throttled("pm-job-assign", "PresentMon job object: AssignProcessToJobObject failed (" + Marshal.GetLastWin32Error() + ")", 600);
             }
             catch (Exception ex) { Log.Error("PresentMon.Job", ex); }
+        }
+
+        bool sweptOrphans;
+
+        /// <summary>
+        /// Once per run: ends PresentMon copies started from Fizz's own tools folder that outlived an older Fizz
+        /// (before 2.0 a hard crash could leave one behind). Other PresentMon installs are never touched.
+        /// </summary>
+        void KillOrphansOnce(string exe)
+        {
+            if (sweptOrphans) return;
+            sweptOrphans = true;
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                {
+                    using (p)
+                    {
+                        try
+                        {
+                            string path = Native.ProcessImagePath(p.Id);
+                            if (path != null && string.Equals(Path.GetFullPath(path), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase))
+                            {
+                                p.Kill();
+                                p.WaitForExit(1500);
+                                Log.Info("Ended a leftover PresentMon (pid " + p.Id + ")");
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Error("PresentMon.Orphans", ex); }
         }
 
         void StopLocked(string why)

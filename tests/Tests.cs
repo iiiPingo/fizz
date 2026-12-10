@@ -48,6 +48,7 @@ namespace Fizz.Tests
             add("FizzTests.GameExceptions", GameExceptions);
             add("FizzTests.Perf", Perf);
             // stage suites (tests/FizzTests/*.cs)
+            add("FizzStage1Tests", FizzStage1Tests.Run);
             return l;
         }
 

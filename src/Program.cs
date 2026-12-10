@@ -153,17 +153,18 @@ namespace Fizz
                     if (code == Program.ExitRestart) { Thread.Sleep(300); continue; }
 
                     DateTime now = DateTime.UtcNow;
-                    crashes.Add(now);
-                    crashes.RemoveAll(t => (now - t).TotalMinutes > 10);
-                    Log.Crash("Watchdog", "Fizz stopped unexpectedly (exit code " + code + "); restart #" + crashes.Count);
-                    if (crashes.Count >= 5)
+                    int recent = WatchdogPolicy.RecordCrash(crashes, now);
+                    int delayMs = WatchdogPolicy.DelayMs(recent);
+                    Log.Crash("Watchdog", "Fizz stopped unexpectedly (exit code " + code + "); restart #" + recent +
+                              " in the last " + WatchdogPolicy.WindowMinutes + " min, next try in " + delayMs / 1000 + " s");
+                    if (WatchdogPolicy.ShouldGiveUp(recent))
                     {
                         Native.MessageBox(IntPtr.Zero,
-                            "Fizz crashed 5 times in 10 minutes, so it stopped restarting itself.\n\nDetails are in:\n" + Log.CrashPath,
+                            "Fizz crashed " + recent + " times in " + WatchdogPolicy.WindowMinutes + " minutes, so it stopped restarting itself.\n\nDetails are in crash.log in the Fizz data folder (%APPDATA%\\Fizz).",
                             "Fizz", 0x30);
                         return 1;
                     }
-                    Thread.Sleep(1000 * Math.Min(10, 2 * crashes.Count));
+                    Thread.Sleep(delayMs);
                 }
             }
         }
@@ -196,5 +197,34 @@ namespace Fizz
             child.Dispose();
             return code;
         }
+    }
+
+    /// <summary>
+    /// The watchdog's restart rules, kept pure so they can be tested: a rolling window of recent crashes,
+    /// exponential backoff between restarts (1, 2, 4, 8, 16 s, capped at 60 s) and a hard cap.
+    /// </summary>
+    internal static class WatchdogPolicy
+    {
+        public const int WindowMinutes = 10;
+        public const int MaxCrashes = 5;      // this many crashes inside the window: stop restarting
+        public const int MaxDelayMs = 60000;
+
+        /// <summary>Adds a crash at <paramref name="now"/>, forgets ones older than the window, returns how many are left.</summary>
+        public static int RecordCrash(List<DateTime> crashes, DateTime now)
+        {
+            crashes.Add(now);
+            crashes.RemoveAll(t => (now - t).TotalMinutes > WindowMinutes);
+            return crashes.Count;
+        }
+
+        /// <summary>Wait before restart number <paramref name="recentCrashes"/> (1 = first crash).</summary>
+        public static int DelayMs(int recentCrashes)
+        {
+            if (recentCrashes <= 1) return 1000;
+            int shift = Math.Min(recentCrashes - 1, 16);
+            return (int)Math.Min(MaxDelayMs, 1000L << shift);
+        }
+
+        public static bool ShouldGiveUp(int recentCrashes) { return recentCrashes >= MaxCrashes; }
     }
 }

@@ -266,27 +266,93 @@ namespace Fizz
 
         public static string FilePath { get { return Path.Combine(Log.Dir, "settings.json"); } }
 
-        public static FizzSettings Load()
+        /// <summary>
+        /// True when settings.json exists but couldn't be read (locked by another program, or garbled and the backup copy
+        /// failed). Then Fizz runs on defaults but never saves over that file, so nothing you set is lost.
+        /// </summary>
+        [IgnoreDataMember] public bool SaveBlocked;
+
+        public static FizzSettings Load() { return Load(FilePath); }
+
+        /// <summary>Reads settings, retrying briefly while another program has the file locked. Never throws.</summary>
+        public static FizzSettings Load(string path)
         {
-            string path = FilePath;
+            if (!File.Exists(path)) return CreateDefault();
+            string json = null;
+            for (int attempt = 0; attempt < 6 && json == null; attempt++)
+            {
+                try { json = File.ReadAllText(path, Encoding.UTF8); }
+                catch (FileNotFoundException) { return CreateDefault(); }
+                catch (DirectoryNotFoundException) { return CreateDefault(); }
+                catch (Exception ex)
+                {
+                    if (attempt == 5)
+                    {
+                        Log.Error("Settings.Load (locked)", ex);
+                        var locked = CreateDefault();
+                        locked.SaveBlocked = true; // don't overwrite a file we couldn't read
+                        return locked;
+                    }
+                    System.Threading.Thread.Sleep(60);
+                }
+            }
             try
             {
-                if (File.Exists(path))
-                {
-                    using (var fs = File.OpenRead(path))
-                    {
-                        var s = (FizzSettings)new DataContractJsonSerializer(typeof(FizzSettings)).ReadObject(fs);
-                        if (s != null) { s.Repair(); return s; }
-                    }
-                }
+                var s = FromJson(json);
+                if (s != null) return s;
+                throw new InvalidDataException("empty settings");
             }
             catch (Exception ex)
             {
                 Log.Error("Settings.Load", ex);
-                try { File.Copy(path, Path.Combine(Log.Dir, "settings.broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json"), true); } catch { }
+                var fresh = CreateDefault();
+                try
+                {
+                    string dir = Path.GetDirectoryName(path);
+                    File.Copy(path, Path.Combine(dir, "settings.broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json"), true);
+                }
+                catch (Exception copyEx)
+                {
+                    Log.Error("Settings.Backup", copyEx);
+                    fresh.SaveBlocked = true; // no copy of the old file: keep it untouched
+                }
+                return fresh;
             }
-            return CreateDefault();
         }
+
+        public void Save() { Save(FilePath); }
+
+        /// <summary>
+        /// Atomic save: write settings.json.tmp, then swap it in (retrying briefly if the file is locked).
+        /// A crash or power cut mid-save can't leave a half-written settings file. Returns false if it couldn't save.
+        /// </summary>
+        public bool Save(string path)
+        {
+            if (SaveBlocked) { Log.Throttled("settings-blocked", "Settings not saved: settings.json couldn't be read at startup, so it's left as it was", 600); return false; }
+            string tmp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, ToJson(), new UTF8Encoding(false));
+            }
+            catch (Exception ex) { Log.Error("Settings.Save", ex); TryDelete(tmp); return false; }
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(path)) File.Replace(tmp, path, null, true);
+                    else File.Move(tmp, path);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    if (attempt >= 5) { Log.Error("Settings.Save", ex); TryDelete(tmp); return false; }
+                    System.Threading.Thread.Sleep(50 + attempt * 30);
+                }
+                catch (Exception ex) { Log.Error("Settings.Save", ex); TryDelete(tmp); return false; }
+            }
+        }
+
+        static void TryDelete(string f) { try { if (File.Exists(f)) File.Delete(f); } catch { } }
 
         public string ToJson()
         {
@@ -309,19 +375,6 @@ namespace Fizz
                 s.Repair();
                 return s;
             }
-        }
-
-        /// <summary>Atomic save: write a temp file, then swap it in. A crash mid-save can't corrupt settings.</summary>
-        public void Save()
-        {
-            try
-            {
-                string path = FilePath, tmp = path + ".tmp";
-                File.WriteAllText(tmp, ToJson(), new UTF8Encoding(false));
-                if (File.Exists(path)) File.Replace(tmp, path, null);
-                else File.Move(tmp, path);
-            }
-            catch (Exception ex) { Log.Error("Settings.Save", ex); }
         }
     }
 }

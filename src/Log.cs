@@ -50,9 +50,46 @@ namespace Fizz
 
         public static void Crash(string where, object ex)
         {
-            string text = where + ": " + (ex == null ? "(null)" : ex.ToString());
+            string text = Scrub(where + ": " + (ex == null ? "(null)" : ex.ToString()));
             Write(CrashPath, "CRASH", text);
             Write(LogPath, "CRASH", text);
+        }
+
+        /// <summary>Takes your user folder and Windows user name out of text that goes into crash.log.</summary>
+        public static string Scrub(string text)
+        {
+            string profile = "", user = "";
+            try { profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); } catch { }
+            try { user = Environment.UserName; } catch { }
+            return Scrub(text, profile, user);
+        }
+
+        public static string Scrub(string text, string profile, string user)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? "";
+            if (!string.IsNullOrEmpty(profile) && profile.Length > 3)
+            {
+                text = ReplaceIgnoreCase(text, profile, "%USERPROFILE%");
+                text = ReplaceIgnoreCase(text, profile.Replace('\\', '/'), "%USERPROFILE%");
+            }
+            if (!string.IsNullOrEmpty(user) && user.Length >= 2)
+            {
+                text = ReplaceIgnoreCase(text, "\\Users\\" + user, "\\Users\\<user>");
+                text = ReplaceIgnoreCase(text, "/Users/" + user, "/Users/<user>");
+            }
+            return text;
+        }
+
+        static string ReplaceIgnoreCase(string text, string find, string with)
+        {
+            var sb = new StringBuilder(text.Length);
+            int pos = 0, i;
+            while ((i = text.IndexOf(find, pos, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                sb.Append(text, pos, i - pos).Append(with);
+                pos = i + find.Length;
+            }
+            return pos == 0 ? text : sb.Append(text, pos, text.Length - pos).ToString();
         }
 
         static void Write(string path, string level, string msg)
