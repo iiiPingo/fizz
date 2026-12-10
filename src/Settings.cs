@@ -293,10 +293,12 @@ namespace Fizz
         {
             var p = MakePreset("Minimal", Stat.Fps, Stat.GpuTemp, Stat.GpuLoad, Stat.CpuTemp, Stat.CpuLoad, Stat.Vram, Stat.Ram);
             p.Accent = MinimalAccent;
+            p.FontSize = 15f;
+            p.Opacity = 96;
             return p;
         }
 
-        internal const string MinimalAccent = "#D2D2DA";
+        internal const string MinimalAccent = "#C8C8C8";
 
         /// <summary>The 1.x/2.0 Minimal default: only FPS on, default look. Anything the user changed is left alone.</summary>
         internal static bool IsOldMinimal(Preset p)

@@ -279,7 +279,7 @@ namespace Fizz.Tests
             var on = m.Items.Where(i => i.On).Select(i => i.Id).ToArray();
             Ok(on.Length == 7 && on[0] == Stats.Get(Stat.Fps).Key && on.Contains(Stats.Get(Stat.GpuTemp).Key) && on.Contains(Stats.Get(Stat.CpuLoad).Key)
                && on.Contains(Stats.Get(Stat.Vram).Key) && on.Contains(Stats.Get(Stat.Ram).Key), "Minimal shows FPS, GPU, CPU, VRAM and RAM");
-            Ok(m.Vertical && m.Background && m.Accent == FizzSettings.MinimalAccent, "Minimal is a stacked card with grey labels");
+            Ok(m.Vertical && m.Background && m.Accent == "#C8C8C8" && Math.Abs(m.FontSize - 15f) < 0.01f && m.Opacity == 96, "Minimal is a stacked card: grey labels, size 15, 96% opacity");
 
             // an older file whose Minimal is still the FPS-only default gets the new look once
             var old = FizzSettings.CreateDefault();
