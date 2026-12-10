@@ -388,7 +388,12 @@ namespace Fizz
 
                 k = Theme.EffectiveScale(dpi, Theme.UiZoom);
                 pendingZoom = Theme.UiZoom;
-                Font = Theme.Ui(10f);
+                // WinForms ignores a new Font that Equals the current one (same family, size and style, so a theme or
+                // accent change): the window keeps the old object. Never free the font the window still uses.
+                var fresh = Theme.Ui(10f);
+                Font = fresh;
+                if (!ReferenceEquals(Font, fresh)) fresh.Dispose();
+                oldFonts = FontsToFree(oldFonts, Font);
                 BackColor = Theme.Bg;
                 ForeColor = Theme.Text;
                 var oldIcon = windowIcon;
@@ -505,6 +510,17 @@ namespace Fizz
             if (windowIcon != null) { Icon = null; windowIcon.Dispose(); windowIcon = null; }
             // after the controls are gone: the fonts they borrowed
             BeginInvokeDispose(new[] { titleFont, cardTitleFont, semiFont, Font });
+        }
+
+        /// <summary>The old fonts that are safe to free: never null, never one still in use (<paramref name="keep"/>).</summary>
+        internal static Font[] FontsToFree(Font[] old, params Font[] keep)
+        {
+            // by reference only: Font.Equals is true for any two fonts with the same face and size
+            var list = new List<Font>();
+            if (old == null) return list.ToArray();
+            foreach (var f in old)
+                if (f != null && !list.Any(x => ReferenceEquals(x, f)) && (keep == null || !keep.Any(x => ReferenceEquals(x, f)))) list.Add(f);
+            return list.ToArray();
         }
 
         internal static void BeginInvokeDispose(Font[] fonts)
@@ -1391,8 +1407,26 @@ namespace Fizz
                 S.SessionTracking = trackingCheck.Checked;
                 if (sessions != null) sessions.TrackingEnabled = S.SessionTracking;
                 Changed();
+                RefreshMonitor();
             }, out b);
-            Finish(track, b);
+
+            // which game is monitored right now, and a one-click fix when Fizz picked the wrong one or none
+            track.Dividers.Add(b + S96(2));
+            int my = b + S96(12);
+            monDot = Lbl(track, "\u25CF", track.Pad, my + S96(1), Theme.Dim);
+            monTitle = Lbl(track, "", track.Pad + S96(20), my, Theme.Text, SemiFont);
+            monTitle.AutoSize = false; monTitle.AutoEllipsis = true;
+            monTitle.SetBounds(track.Pad + S96(20), my, MinTextW(track) - S96(20), SemiFont.Height + S96(2));
+            monSub = Lbl(track, "", track.Pad + S96(20), monTitle.Bottom + S96(2), Theme.Sub);
+            monSub.AutoSize = false; monSub.AutoEllipsis = true;
+            monSub.SetBounds(track.Pad + S96(20), monTitle.Bottom + S96(2), MinTextW(track) - S96(20), Font.Height + S96(2));
+            int by = monSub.Bottom + S96(10);
+            monAction = FitBtn(track, "Not a game", track.Pad, by, S96(110));
+            monAction.Primary = true;
+            monAction.Click += (s, e) => MonitorAction();
+            monPick = FitBtn(track, "Pick a running app…", monAction.Right + S96(8), by, S96(150));
+            monPick.Click += (s, e) => RunningAppPicker.ShowFor(monPick, S.Games.Select(g => g.Exe).ToList(), exe => { app.TrackApp(exe); ShowNote(CleanExe(exe) + " now counts as a game."); RefreshMonitor(); });
+            Finish(track, by + S96(30));
 
             // KPI cards, the chart, collapsed Advanced details, Copy image and Export (SessionsView keeps 16px inside)
             sessions = new SessionsView(app.SessionStore, k) { Bounds = new Rectangle(PagePad - S96(16), 0, cw + S96(32), S96(460)) };
@@ -1425,12 +1459,15 @@ namespace Fizz
             p.Relayout(p.ClientSize.Width);
         }
 
+        DateTime noteUntil;
+
         /// <summary>A short note in the status bar (export done, image copied...).</summary>
         void ShowNote(string text)
         {
-            if (IsDisposed) return;
+            if (IsDisposed || status == null) return;
             status.ForeColor = Theme.Sub;
             status.Text = text ?? "";
+            noteUntil = DateTime.UtcNow.AddSeconds(5);
         }
 
         // ================= Sensors =================
@@ -1826,8 +1863,68 @@ namespace Fizz
             UpdateStatus();
         }
 
+        // ---------- game monitoring (Sessions page) ----------
+
+        Label monDot, monTitle, monSub;
+        RoundButton monAction, monPick;
+        string monActionExe;
+        bool monActionTracks;
+
+        static string Pretty(string exe) { return string.IsNullOrEmpty(exe) ? "" : System.IO.Path.GetFileNameWithoutExtension(exe); }
+
+        /// <summary>Shows which game is monitored (and recorded), or that none is, with the one fix that fits.</summary>
+        void RefreshMonitor()
+        {
+            if (monTitle == null || monTitle.IsDisposed) return;
+            string game = app.MonitoredGame, rec = app.RecordingGame, last = app.LastAppInFront;
+            string title, sub, action = null;
+            Color dot;
+            monActionExe = null;
+            if (game != null)
+            {
+                bool recording = rec != null && string.Equals(rec, game, StringComparison.OrdinalIgnoreCase);
+                int mins = (int)Math.Max(0, (DateTime.UtcNow - app.MonitoredSinceUtc).TotalMinutes);
+                title = "Monitoring " + Pretty(game);
+                sub = game + (!S.SessionTracking ? ". Session tracking is off." : recording ? ". Recording this session (" + mins + " min)." : ". Recording starts after a minute in front.");
+                dot = recording ? Color.FromArgb(0x5F, 0xD0, 0x68) : Theme.Warn;
+                action = "Not a game"; monActionExe = game; monActionTracks = false;
+            }
+            else
+            {
+                title = "No game detected";
+                dot = Theme.Dim;
+                if (!string.IsNullOrEmpty(last) && S.FindGame(last) == null)
+                {
+                    sub = "Last app in front: " + last + ". Is that your game? Track it.";
+                    action = "Track " + Pretty(last); monActionExe = last; monActionTracks = true;
+                }
+                else sub = "Start a game, or pick it from the running apps.";
+            }
+            if (monTitle.Text != title) monTitle.Text = title;
+            if (monSub.Text != sub) monSub.Text = sub;
+            monDot.ForeColor = dot;
+            monAction.Visible = action != null;
+            if (action != null && monAction.Text != action)
+            {
+                monAction.Text = action;
+                monAction.Width = monAction.FitWidth(S96(110));
+            }
+            monPick.Left = action != null ? monAction.Right + S96(8) : monAction.Left;
+        }
+
+        void MonitorAction()
+        {
+            string exe = monActionExe;
+            if (string.IsNullOrEmpty(exe)) return;
+            if (monActionTracks) { app.TrackApp(exe); ShowNote(exe + " now counts as a game. It is picked up the moment it is in front."); }
+            else { app.MarkNotGame(exe); ShowNote(exe + " is on the Not games list now. Undo it on the Games page."); }
+            RefreshMonitor();
+        }
+
         void UpdateStatus()
         {
+            RefreshMonitor();
+            if (DateTime.UtcNow < noteUntil) return; // a fresh note (export done, zoom, tracked) stays readable for a few seconds
             var miss = app.MissingFeatures();
             if (miss.Count == 0)
             {
@@ -1883,6 +1980,13 @@ namespace Fizz
         }
 
         protected override void OnPaint(PaintEventArgs e)
+        {
+            // a drawing error must never turn the card into a red X for good: log it and try again next paint
+            try { PaintCard(e); }
+            catch (Exception ex) { Log.Throttled("paint-LogoCard", "LogoCard paint: " + ex.Message, 300); }
+        }
+
+        void PaintCard(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);

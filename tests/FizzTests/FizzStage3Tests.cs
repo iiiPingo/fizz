@@ -166,9 +166,9 @@ namespace Fizz.Tests
         static void NewSettingsOff()
         {
             var s = FizzSettings.CreateDefault();
-            Ok(!s.FrametimeGraph && !s.TempWarnings && !s.SessionTracking && !s.AutoUpdateCheck && s.IgnoreApps.Count == 0, "every 2.0 extra starts off");
+            Ok(!s.FrametimeGraph && !s.TempWarnings && s.SessionTracking && !s.AutoUpdateCheck && s.IgnoreApps.Count == 0, "2.0 extras start off, except session tracking (on from 2.0.2)");
             var old = FizzSettings.FromJson("{\"Mode\":\"Always\"}");
-            Ok(!old.FrametimeGraph && !old.TempWarnings && !old.SessionTracking && !old.AutoUpdateCheck && old.IgnoreApps != null, "a 1.3.0 file loads with them off");
+            Ok(!old.FrametimeGraph && !old.TempWarnings && old.SessionTracking && !old.AutoUpdateCheck && old.IgnoreApps != null, "a 1.3.0 file loads with them off, session tracking on");
             s.FrametimeGraph = s.TempWarnings = s.SessionTracking = s.AutoUpdateCheck = true;
             string json = s.ToJson().Replace(" ", "");
             Ok(json.Contains("\"frametimegraph\":true") && json.Contains("\"tempwarnings\":true") && json.Contains("\"sessiontracking\":true") &&

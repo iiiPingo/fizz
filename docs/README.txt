@@ -2,6 +2,16 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.0.2
+------------
+  - Fixed a crash and red X boxes after changing the theme or accent colour.
+  - Session tracking is now on by default (turn it off on the Sessions page).
+  - The Sessions page shows which game Fizz is monitoring right now. If your game isn't
+    detected, one click tracks the app in front, or pick it from the running apps.
+  - The tray menu shows the monitored game too.
+  - The app, window and tray use the new borderless logo everywhere.
+  - Side menu tooltips appear next to the right item.
+
 NEW IN 2.0.1
 ------------
   - The OLED, Dark and Light theme cards show again on the Appearance page.

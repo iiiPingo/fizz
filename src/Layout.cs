@@ -114,6 +114,13 @@ namespace Fizz
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            // a drawing error must never turn the card into a red X for good: log it and try again next paint
+            try { PaintCard(e); }
+            catch (Exception ex) { Log.Throttled("paint-MatteCard", "MatteCard paint: " + ex.Message, 300); }
+        }
+
+        void PaintCard(PaintEventArgs e)
+        {
             var g = e.Graphics;
             Ui.ParentBg(g, this);
             var st = Ui.Smooth(g);
@@ -174,6 +181,13 @@ namespace Fizz
         }
 
         protected override void OnPaint(PaintEventArgs e)
+        {
+            // a drawing error must never turn the card into a red X for good: log it and try again next paint
+            try { PaintCard(e); }
+            catch (Exception ex) { Log.Throttled("paint-ThemeCard", "ThemeCard paint: " + ex.Message, 300); }
+        }
+
+        void PaintCard(PaintEventArgs e)
         {
             var g = e.Graphics;
             Ui.ParentBg(g, this);

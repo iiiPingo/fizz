@@ -158,25 +158,22 @@ namespace Fizz
 
         public static string Hex(Color c) { return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
 
-        // tray: just the can (no pink tile), so it sits at the same size as other tray icons
-        public static Icon LoadTrayIcon(int size)
-        {
-            try
-            {
-                using (var s = typeof(Theme).Assembly.GetManifestResourceStream("Fizz.fizz-tray.ico"))
-                    return s == null ? LoadIcon(size) : new Icon(s, size, size);
-            }
-            catch { return LoadIcon(size); }
-        }
+        // The Fizz mark everywhere (tray, windows, dialogs): the can in the app accent, no tile and no border.
+        // The .ico files hold the same mark in the default pink, for the exe and as a fallback.
+        public static Icon LoadTrayIcon(int size) { return LoadIcon(size); }
 
         public static Icon LoadIcon(int size)
         {
-            try
+            try { return Surface.LogoIcon(size, Accent); }
+            catch
             {
-                using (var s = typeof(Theme).Assembly.GetManifestResourceStream("Fizz.fizz.ico"))
-                    return s == null ? SystemIcons.Application : new Icon(s, size, size);
+                try
+                {
+                    using (var s = typeof(Theme).Assembly.GetManifestResourceStream("Fizz.fizz.ico"))
+                        return s == null ? SystemIcons.Application : new Icon(s, size, size);
+                }
+                catch { return SystemIcons.Application; }
             }
-            catch { return SystemIcons.Application; }
         }
     }
 

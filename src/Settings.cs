@@ -165,7 +165,7 @@ namespace Fizz
         [DataMember(Name = "frametimegraph", Order = 29)] public bool FrametimeGraph;       // small live frametime graph under the stats
         [DataMember(Name = "tempwarnings", Order = 30)] public bool TempWarnings;           // CPU 85/95 °C, GPU 80/90 °C turn amber/red
         [DataMember(Name = "ignoreapps", Order = 31)] public List<string> IgnoreApps = new List<string>(); // never show the overlay while these are in front
-        [DataMember(Name = "sessiontracking", Order = 32)] public bool SessionTracking;     // save a session summary per game (Sessions page)
+        [DataMember(Name = "sessiontracking", Order = 32)] public bool SessionTracking = true; // save a session summary per game (Sessions page), on by default from 2.0.2
         [DataMember(Name = "autoupdatecheck", Order = 33)] public bool AutoUpdateCheck;     // look for a new version on GitHub once a day
         [DataMember(Name = "uizoom", Order = 34)] public int UiZoom = 100;                  // Settings window zoom, 80..150 %
         // Settings window placement: X/Y in screen pixels, W/H in 96-dpi units (0 = never saved: default size, centred)
@@ -174,6 +174,8 @@ namespace Fizz
         [DataMember(Name = "WindowW", Order = 37)] public int WindowW;
         [DataMember(Name = "WindowH", Order = 38)] public int WindowH;
         [DataMember(Name = "WindowMaximized", Order = 39)] public bool WindowMaximized;
+        /// <summary>2.0.2 turned session tracking on for everyone once; after that, the user's own choice stays.</summary>
+        [DataMember(Name = "trackingdefault", Order = 40)] public bool TrackingDefaultApplied;
 
         [OnDeserializing]
         void OnDeserializing(StreamingContext c) { ApplyFieldDefaults(); }
@@ -184,7 +186,8 @@ namespace Fizz
             Version = 1; Mode = "Auto"; Corner = "TopLeft"; Margin = 12; ActivePreset = "Full";
             UiTheme = "OLED";
             SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E"; OffsetX = OffsetY = 0; Frosted = false;
-            FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = false; AutoUpdateCheck = false;
+            FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = true; AutoUpdateCheck = false;
+            TrackingDefaultApplied = false;
             UiZoom = 100; WindowX = WindowY = WindowW = WindowH = 0; WindowMaximized = false;
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
@@ -289,6 +292,7 @@ namespace Fizz
         /// <summary>Makes any loaded settings safe to use: fills gaps, drops junk, clamps ranges.</summary>
         public void Repair()
         {
+            if (!TrackingDefaultApplied) { SessionTracking = true; TrackingDefaultApplied = true; } // once: on by default from 2.0.2
             if (Presets == null) Presets = new List<Preset>();
             if (Thresholds == null) Thresholds = new List<ThresholdSetting>();
             if (Games == null) Games = new List<GameRule>();

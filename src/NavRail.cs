@@ -174,7 +174,12 @@ namespace Fizz
             {
                 tipShown = want;
                 if (want == null) tip.Hide(this);
-                else tip.Show(want, this, e.X + S(14), e.Y + S(16), 2500);
+                else
+                {
+                    // beside the row it names (never under the cursor, where it covers the next row)
+                    var r = onToggle ? ToggleRect : Row(h);
+                    tip.Show(want, this, Width + S(6), r.Y + (r.Height - S(24)) / 2, 2500);
+                }
             }
         }
 

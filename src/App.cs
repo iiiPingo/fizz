@@ -426,6 +426,9 @@ namespace Fizz
         {
             Theme.SetAccent(c);
             Settings.AppAccent = Theme.Hex(Theme.Accent);
+            var oldTray = tray.Icon; // the tray mark follows the accent too
+            tray.Icon = Theme.LoadTrayIcon(SystemInformation.SmallIconSize.Width);
+            if (oldTray != null) oldTray.Dispose();
             SaveSoon();
             RebuildSettings(page, where);
         }
@@ -522,6 +525,7 @@ namespace Fizz
             bool pmOff = PresentMon.Unavailable; // no admin / missing exe: can't confirm frames, so trust the window shape
             bool appWindow = fg.Pid > 4 && !fg.IsShell && !fg.IsOwn && !fg.IsMinimized && !Settings.IsNotGame(fg.Exe) && !Settings.IsIgnored(fg.Exe);
             var fgRule = Settings.FindGame(fg.Exe);
+            if (fg.Pid > 4 && !fg.IsShell && !fg.IsOwn && !fg.IsMinimized && !string.IsNullOrEmpty(fg.Exe)) lastAppInFront = fg.Exe;
             bool fullCandidate = appWindow && fg.CoversMonitor;
             bool winCandidate = appWindow && !fg.CoversMonitor && fg.ClientRect.Width >= 640 && fg.ClientRect.Height >= 360;
             if (fullCandidate || winCandidate) lastCandidateTicks = now;
@@ -1072,12 +1076,17 @@ namespace Fizz
             {
                 // UI zoom changed since the last open: fresh fonts at the new size
                 menuZoom = Theme.UiZoom;
-                var oldFont = menu.Font; menu.Font = Theme.Ui(10f); oldFont.Dispose();
+                var oldFont = menu.Font; var fresh = Theme.Ui(10f); menu.Font = fresh;
+                if (!ReferenceEquals(menu.Font, fresh)) fresh.Dispose(); // an equal font is ignored: keep the one in use
+                else if (!ReferenceEquals(oldFont, fresh)) oldFont.Dispose();
                 if (headFont != null) { headFont.Dispose(); headFont = null; }
             }
             var head = new ToolStripMenuItem("Fizz" + (Elevated ? "" : "  (limited: not admin)")) { Enabled = false, Padding = new Padding(0, 4, 0, 4) };
             head.Font = headFont ?? (headFont = Theme.UiSemi(10f));
             menu.Items.Add(head);
+            // which game is being monitored, one click from the Sessions page (where it can be changed)
+            string mon = MonitoredGame;
+            menu.Items.Add(Item(mon != null ? "Monitoring: " + GameLabel(mon) : "No game detected", () => OpenSettings("Sessions")));
             menu.Items.Add(new ToolStripSeparator());
 
             var show = Item("Overlay", null);
@@ -1158,6 +1167,39 @@ namespace Fizz
         }
 
         /// <summary>Never treat this exe as a game again (also ends its session now).</summary>
+        // ================= which game is monitored (Sessions page) =================
+
+        string lastAppInFront;
+
+        /// <summary>The game Fizz is following right now (exe), or null.</summary>
+        public string MonitoredGame { get { return gamePid != 0 ? gameExe : null; } }
+
+        /// <summary>When the monitored game was picked up (UTC).</summary>
+        public DateTime MonitoredSinceUtc { get { return gameStartUtc; } }
+
+        /// <summary>The game whose session is being recorded, or null (recording starts after a minute in front).</summary>
+        public string RecordingGame { get { return recorder.CurrentGame; } }
+
+        /// <summary>The last app window that was in front (not Fizz, not the desktop), even one Fizz didn't count as a game.</summary>
+        public string LastAppInFront { get { return lastAppInFront; } }
+
+        /// <summary>
+        /// "This is a game": add it to the Games page (so it always counts, in any window mode) and take it off the Not games
+        /// and Ignore lists. It is picked up the moment it is in front, no frame-rate check needed.
+        /// </summary>
+        public void TrackApp(string exe)
+        {
+            exe = SettingsForm.CleanExe(exe);
+            if (exe.Length == 0) return;
+            Settings.NotGames.RemoveAll(n => string.Equals(n, exe, StringComparison.OrdinalIgnoreCase));
+            Settings.IgnoreApps.RemoveAll(n => string.Equals(n, exe, StringComparison.OrdinalIgnoreCase));
+            Settings.GetOrAddGame(exe);
+            if (!Settings.SessionTracking) { Settings.SessionTracking = true; recorder.Enabled = true; }
+            Log.Info("Tracked as a game: " + exe);
+            SettingsChanged();
+            Safe("tick", Tick); // picked up right away if it is in front
+        }
+
         public void MarkNotGame(string exe)
         {
             if (string.IsNullOrEmpty(exe) || Settings.IsNotGame(exe)) return;

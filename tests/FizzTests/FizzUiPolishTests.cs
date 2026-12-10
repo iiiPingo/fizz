@@ -34,6 +34,8 @@ namespace Fizz.Tests
                 Inset();
                 FlatCard();
                 NoGradients();
+                FontKept();
+                TrackingMigration(root);
             }
             finally
             {
@@ -239,6 +241,33 @@ namespace Fizz.Tests
                 }
             }
             return null;
+        }
+
+        static void FontKept()
+        {
+            var a = Theme.Ui(10f); var b = Theme.Ui(10f); var c = Theme.UiSemi(10f);
+            try
+            {
+                Ok(a.Equals(b) && !ReferenceEquals(a, b), "equal fonts are separate objects (the Font setter keeps the old one)");
+                var free = SettingsForm.FontsToFree(new[] { a, c, null, c }, a);
+                Ok(!free.Any(x => ReferenceEquals(x, a)), "the font still in use is never freed");
+                Ok(free.Length == 1 && ReferenceEquals(free[0], c), "other old fonts are freed once, nulls dropped");
+                Ok(SettingsForm.FontsToFree(null, a).Length == 0, "nothing to free is fine");
+            }
+            finally { a.Dispose(); b.Dispose(); c.Dispose(); }
+        }
+
+        static void TrackingMigration(string root)
+        {
+            Ok(FizzSettings.CreateDefault().SessionTracking, "new settings track sessions");
+            string path = Path.Combine(root, "track.json");
+            File.WriteAllText(path, "{\"sessiontracking\":false}");
+            var s = FizzSettings.Load(path);
+            Ok(s.SessionTracking && s.TrackingDefaultApplied, "an older file with tracking off is switched on once");
+            s.SessionTracking = false;
+            Ok(s.Save(path), "saved with tracking off");
+            var back = FizzSettings.Load(path);
+            Ok(!back.SessionTracking, "after that, turning it off sticks");
         }
     }
 }
