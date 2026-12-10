@@ -87,6 +87,7 @@ namespace Fizz
         public volatile bool CatalogWanted;
 
         // sampler → UI
+        public volatile bool CpuTempMissing;   // CPU temperature was wanted but came back empty (driver blocked / anti-cheat)
         long lastSampleTicks;      // when the sampler last finished a round (Interlocked)
         bool staleLogged;
         readonly object snapGate = new object();
@@ -270,6 +271,42 @@ namespace Fizz
                 });
             }
             catch (Exception ex) { Log.Error("InstallPawnIo", ex); }
+        }
+
+        // ================= sensor health (Settings > Sensors) =================
+
+        /// <summary>CPU temps (PawnIO) and FPS (PresentMon): Ready / Not installed / Blocked, in plain English.</summary>
+        public void SensorHealthNow(string antiCheat, out HealthState pawn, out string pawnText, out HealthState pm, out string pmText)
+        {
+            pawn = SensorHealth.PawnIo(PawnIo, Elevated, !CpuTempMissing, antiCheat);
+            pawnText = SensorHealth.PawnIoText(pawn, Elevated, antiCheat);
+            bool pmExe = PresentMonService.ExePath != null;
+            pm = SensorHealth.PresentMon(pmExe, Elevated, PresentMon.Running, PresentMon.Problem);
+            pmText = SensorHealth.PresentMonText(pm, Elevated);
+        }
+
+        /// <summary>One-click fix for CPU temps: install the driver, restart as admin, or reopen the sensors.</summary>
+        public void RepairPawnIo()
+        {
+            if (!PawnIo) { InstallPawnIo(); return; }
+            if (!Elevated) { RestartAsAdmin(); return; }
+            CpuTempMissing = false;
+            reopenRequested = true;
+            Log.Info("Sensor health: reopening sensors");
+        }
+
+        /// <summary>One-click fix for FPS: restart as admin, or restart the PresentMon worker.</summary>
+        public void RepairPresentMon()
+        {
+            if (PresentMonService.ExePath == null)
+            {
+                try { Process.Start("https://github.com/iiiPingo/Fizz/releases/latest"); } catch (Exception ex) { Log.Error("OpenReleases", ex); }
+                return;
+            }
+            if (!Elevated) { RestartAsAdmin(); return; }
+            PresentMon.ResetAndRetry();
+            samplerWake.Set();
+            Log.Info("Sensor health: restarting PresentMon");
         }
 
         // ================= hotkeys =================
@@ -909,6 +946,7 @@ namespace Fizz
                         Need need = (Need)needFlags;
                         work.CopyFrom(blank); // stale values never linger: anything not read this round shows "--"
                         Sensors.Sample(work, need);
+                        if ((need & Need.Cpu) != 0 && PawnIo && Elevated) CpuTempMissing = float.IsNaN(work.CpuTemp);
                         var fr = Frames.Compute(Stopwatch.GetTimestamp());
                         work.Fps = fr.Fps; work.Low1 = fr.Low1; work.FrameTime = fr.FrameTime; work.PresentMode = fr.Mode;
                         if (sessionActiveFlag) Frames.AddSessionTemps(work.GpuTemp, work.CpuTemp);

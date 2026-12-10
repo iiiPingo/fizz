@@ -49,6 +49,7 @@ namespace Fizz.Tests
             add("FizzTests.Perf", Perf);
             // stage suites (tests/FizzTests/*.cs)
             add("FizzStage1Tests", FizzStage1Tests.Run);
+            add("FizzStage2Tests", FizzStage2Tests.Run);
             return l;
         }
 

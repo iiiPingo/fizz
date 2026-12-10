@@ -247,10 +247,11 @@ namespace Fizz
             if (IsHandleCreated) Ui.DarkTitleBar(this); // the DPI check above may have created the window already
             LayoutShell(rail.CurrentWidth);
 
-            BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildAppearancePage(); BuildAdvancedPage();
+            BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildSensorsPage(); BuildAppearancePage(); BuildAdvancedPage();
             rail.Add("Stats", Theme.GStats);
             rail.Add("Overlay", Theme.GOverlay);
             rail.Add("Games", Theme.GGames);
+            rail.Add("Sensors", Theme.GSensors);
             rail.Add("Appearance", Theme.GLook);
             rail.Add("Advanced", Theme.GAdvanced);
             rail.Picked += n => ShowPage(n, true);
@@ -812,8 +813,8 @@ namespace Fizz
             p.Controls.Add(removeGameBtn);
 
             // add a game: pick it from the open apps, or type its exe
-            var pickGame = Btn("Add open app…", S96(24), S96(283), S96(150));
-            pickGame.Click += (s, e) => ShowOpenApps(pickGame, AddGame);
+            var pickGame = Btn("Add running app…", S96(24), S96(283), S96(150));
+            pickGame.Click += (s, e) => RunningAppPicker.ShowFor(pickGame, S.Games.Select(g => g.Exe).ToList(), AddGame);
             p.Controls.Add(pickGame);
             Lbl(p, "or exe", S96(184), S96(289), Theme.Dim);
             gameInput = Txt(p, S96(232), S96(285), S96(122));
@@ -825,8 +826,8 @@ namespace Fizz
             Lbl(p, "Never treat these as games (browsers, launchers and chat apps are here already):", S96(24), S96(334), Theme.Dim);
             notGameList = MakeList(p, new Rectangle(S96(24), S96(358), S96(330), S96(142)));
             notGameList.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveNotGame(); };
-            var pickNot = Btn("Add open app…", x, S96(358), S96(150));
-            pickNot.Click += (s, e) => ShowOpenApps(pickNot, AddNotGame);
+            var pickNot = Btn("Add running app…", x, S96(358), S96(150));
+            pickNot.Click += (s, e) => RunningAppPicker.ShowFor(pickNot, S.NotGames, AddNotGame);
             p.Controls.Add(pickNot);
             notGameInput = Txt(p, x, S96(402), S96(150));
             notGameInput.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AddNotGame(notGameInput.Text); e.SuppressKeyPress = true; } };
@@ -848,25 +849,6 @@ namespace Fizz
             if (exe.Length == 0) return "";
             if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exe += ".exe";
             return exe;
-        }
-
-        /// <summary>Dark menu of the apps open right now (last game first); picking one calls <paramref name="pick"/> with its exe.</summary>
-        void ShowOpenApps(Control under, Action<string> pick)
-        {
-            var m = new ContextMenuStrip { Renderer = new DarkMenuRenderer(), ShowImageMargin = false, Font = Font, Padding = new Padding(0, 4, 0, 4) };
-            Func<string, string, ToolStripMenuItem> item = (text, exe) =>
-            {
-                var it = new ToolStripMenuItem(text) { ForeColor = Theme.Text, ShortcutKeyDisplayString = exe, Padding = new Padding(0, 4, 0, 4) };
-                it.Click += (s, e) => pick(exe);
-                return it;
-            };
-            string last = app.LastGameExe;
-            if (!string.IsNullOrEmpty(last)) { m.Items.Add(item("Last game", last)); m.Items.Add(new ToolStripSeparator()); }
-            var apps = OpenApps.List();
-            foreach (var a in apps) if (!string.Equals(a.Exe, last, StringComparison.OrdinalIgnoreCase)) m.Items.Add(item(a.Title, a.Exe));
-            if (apps.Count == 0 && string.IsNullOrEmpty(last)) m.Items.Add(new ToolStripMenuItem("No open apps found") { Enabled = false });
-            m.Closed += (s, e) => BeginInvoke(new Action(m.Dispose));
-            m.Show(under, new Point(0, under.Height + 2));
         }
 
         void AddGame(string exe)
@@ -953,6 +935,71 @@ namespace Fizz
             finally { loading = was; }
         }
 
+        // ================= Sensors =================
+
+        SensorHealthCard health;
+        Timer healthTimer;
+        string antiCheat;
+
+        void BuildSensorsPage()
+        {
+            var p = Page("Sensors");
+            int x = S96(24), y = S96(56);
+            health = new SensorHealthCard { Scale = k, Font = Font, BackColor = Theme.Bg, Location = new Point(x, y), Width = S96(600) };
+            health.PawnIoAction += () => { app.RepairPawnIo(); RefreshHealth(true); };
+            health.PresentMonAction += () => { app.RepairPresentMon(); RefreshHealth(true); };
+            p.Controls.Add(health);
+
+            y = health.Bottom + S96(18);
+            var diag = Btn("Write diagnostics", x, y, S96(140));
+            diag.Click += (s, e) => { app.WriteStatus(); app.WriteSensorDump(); Process.Start("explorer.exe", "/select,\"" + System.IO.Path.Combine(Log.Dir, "status.txt") + "\""); };
+            p.Controls.Add(diag);
+            var folder = Btn("Open data folder", x + S96(150), y, S96(140));
+            folder.Click += (s, e) => Process.Start("explorer.exe", "\"" + Log.Dir + "\"");
+            p.Controls.Add(folder);
+            // the "hidden" sensor picker: a quiet link, not a big button
+            var pick = new LinkLabel { Text = "sensor picker…", AutoSize = true, Location = new Point(x + S96(310), y + 6), LinkColor = Theme.Dim, ActiveLinkColor = Theme.AccentText, LinkBehavior = LinkBehavior.HoverUnderline };
+            pick.Click += (s, e) =>
+            {
+                if (picker == null || picker.IsDisposed) picker = new SensorPickerForm(app);
+                picker.Show(this);
+                picker.Activate();
+            };
+            p.Controls.Add(pick);
+
+            y += S96(54);
+            Lbl(p, "Lowest latency in borderless games", x, y, Theme.Text);
+            y += S96(22);
+            var tip = Lbl(p, "Windows Settings, then System > Display > Graphics > Advanced graphics settings (or \"Change default graphics settings\"): turn on " +
+                             "\"Optimizations for windowed games\" and \"Hardware-accelerated GPU scheduling\". Add competitive games to the Games page as hidden.", x, y, Theme.Sub);
+            tip.AutoSize = false; tip.Size = new Size(S96(600), S96(66));
+
+            // health is only checked while this page is on screen (nothing runs in the background)
+            p.VisibleChanged += (s, e) =>
+            {
+                if (p.Visible)
+                {
+                    RefreshHealth(true);
+                    if (healthTimer == null) { healthTimer = new Timer { Interval = 3000 }; healthTimer.Tick += (o, a) => RefreshHealth(false); }
+                    healthTimer.Start();
+                }
+                else if (healthTimer != null) healthTimer.Stop();
+            };
+            FormClosed += (s, e) => { if (healthTimer != null) healthTimer.Dispose(); };
+        }
+
+        int healthTicks;
+
+        void RefreshHealth(bool rescanAntiCheat)
+        {
+            if (health == null || health.IsDisposed) return;
+            if (rescanAntiCheat || ++healthTicks % 4 == 0) antiCheat = SensorHealth.DetectAntiCheatNow(); // a process scan every ~12 s at most
+            HealthState pawn, pm;
+            string pawnText, pmText;
+            app.SensorHealthNow(antiCheat, out pawn, out pawnText, out pm, out pmText);
+            health.SetState(pawn, pawnText, pm, pmText);
+        }
+
         // ================= Appearance =================
 
         /// <summary>How the settings window and tray menu look (the overlay keeps its own look, on the Overlay page).</summary>
@@ -1015,29 +1062,6 @@ namespace Fizz
             openLogs.Click += (s, e) => { string d = System.IO.Path.Combine(Log.Dir, "logs"); System.IO.Directory.CreateDirectory(d); Process.Start("explorer.exe", "\"" + d + "\""); };
             p.Controls.Add(openLogs);
 
-            y += S96(40);
-            Lbl(p, "Lowest latency in borderless games", x, y, Theme.Text);
-            y += S96(22);
-            var tip = Lbl(p, "Windows Settings → System → Display → Graphics → Advanced graphics settings (or \"Change default graphics settings\"): turn on " +
-                             "\"Optimizations for windowed games\" and \"Hardware-accelerated GPU scheduling\". Add competitive games to the Games page as hidden.", x, y, Theme.Sub);
-            tip.AutoSize = false; tip.Size = new Size(S96(610), S96(66));
-
-            y += S96(78);
-            var diag = Btn("Write diagnostics", x, y, S96(140));
-            diag.Click += (s, e) => { app.WriteStatus(); app.WriteSensorDump(); Process.Start("explorer.exe", "/select,\"" + System.IO.Path.Combine(Log.Dir, "status.txt") + "\""); };
-            p.Controls.Add(diag);
-            var folder = Btn("Open data folder", x + S96(150), y, S96(140));
-            folder.Click += (s, e) => Process.Start("explorer.exe", "\"" + Log.Dir + "\"");
-            p.Controls.Add(folder);
-            // the "hidden" sensor picker: a quiet link, not a big button
-            var pick = new LinkLabel { Text = "sensor picker…", AutoSize = true, Location = new Point(S96(520), y + 6), LinkColor = Theme.Dim, ActiveLinkColor = Theme.AccentText, LinkBehavior = LinkBehavior.HoverUnderline };
-            pick.Click += (s, e) =>
-            {
-                if (picker == null || picker.IsDisposed) picker = new SensorPickerForm(app);
-                picker.Show(this);
-                picker.Activate();
-            };
-            p.Controls.Add(pick);
         }
 
         static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };

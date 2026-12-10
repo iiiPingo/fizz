@@ -266,6 +266,20 @@ namespace Fizz
             reader = null;
         }
 
+        /// <summary>Sensor health "Repair": forget earlier failures and start PresentMon fresh the next time it's wanted.</summary>
+        public void ResetAndRetry()
+        {
+            lock (gate)
+            {
+                if (disposed) return;
+                StopLocked("repair");
+                Unavailable = false;
+                Problem = null;
+                failures = 0;
+                nextStartUtc = DateTime.MinValue;
+            }
+        }
+
         public void Dispose()
         {
             lock (gate)
