@@ -177,7 +177,7 @@ namespace Fizz
         CheckBox gameHide;
         Button removeGameBtn;
         // advanced
-        TextBox hkToggle, hkLayout, hkPreset;
+        HotkeyBox hkToggle, hkLayout, hkPreset;
         Label hkProblem;
         CheckBox startWin, summaryCheck, csvCheck, gameSummary;
         Segmented themePick;
@@ -253,6 +253,7 @@ namespace Fizz
 
             RefreshFromApp();
             ShowPage(pages.ContainsKey(startPage ?? "") ? startPage : "Stats");
+            TextInputs.AttachAll(this); // Ctrl+Backspace / Ctrl+Delete / Ctrl+A / multi-step undo in every text box
         }
 
         // ---------- small control factories ----------
@@ -818,25 +819,14 @@ namespace Fizz
             var p = Page("Advanced");
             int x = S96(24), x2 = S96(170), y = S96(56);
             Lbl(p, "Hotkeys", x, y, Theme.Text);
+            Lbl(p, "Click a box, then press the keys. Esc cancels, Backspace clears.", x2 - S96(40), y, Theme.Dim);
             y += S96(26);
-            Lbl(p, "Show / hide", x, y + 4); hkToggle = Txt(p, x2, y, S96(140));
-            y += S96(32);
-            Lbl(p, "Switch layout", x, y + 4); hkLayout = Txt(p, x2, y, S96(140));
-            y += S96(32);
-            Lbl(p, "Next preset", x, y + 4); hkPreset = Txt(p, x2, y, S96(140));
-            var apply = Btn("Apply hotkeys", x2 + S96(152), y, S96(120));
-            apply.Click += (s, e) =>
-            {
-                uint m, v;
-                foreach (var t in new[] { hkToggle, hkLayout, hkPreset })
-                    if (!HubWindow.ParseHotkey(t.Text, out m, out v)) { hkProblem.Text = "Can't read \"" + t.Text + "\". Use something like Ctrl+Alt+F."; return; }
-                S.HotkeyToggle = hkToggle.Text.Trim(); S.HotkeyLayout = hkLayout.Text.Trim(); S.HotkeyPreset = hkPreset.Text.Trim();
-                app.HotkeysChanged();
-                Changed();
-                hkProblem.Text = app.HotkeyProblem ?? "Hotkeys set.";
-            };
-            p.Controls.Add(apply);
-            y += S96(32);
+            Lbl(p, "Show / hide", x, y + 4); hkToggle = Hk(p, x2, y, 0);
+            y += S96(34);
+            Lbl(p, "Switch layout", x, y + 4); hkLayout = Hk(p, x2, y, 1);
+            y += S96(34);
+            Lbl(p, "Next preset", x, y + 4); hkPreset = Hk(p, x2, y, 2);
+            y += S96(34);
             hkProblem = Lbl(p, "", x2, y, Theme.Warn);
 
             y += S96(30);
@@ -883,6 +873,47 @@ namespace Fizz
             Lbl(p, "Settings window and tray menu", themePick.Right + S96(12), y + 7, Theme.Dim);
         }
 
+        static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };
+
+        static Keys HotkeyValue(string spec)
+        {
+            Keys k;
+            return HotkeySpec.TryParse(spec, out k) ? k : Keys.None;
+        }
+
+        /// <summary>Click-to-record shortcut box for hotkey slot <paramref name="slot"/> (0 toggle, 1 layout, 2 preset).</summary>
+        HotkeyBox Hk(Control parent, int x, int y, int slot)
+        {
+            var h = new HotkeyBox { Bounds = new Rectangle(x, y - S96(2), S96(190), S96(30)), Font = Font };
+            h.ValueChanged += (s, e) => { if (!loading) HotkeyPicked(slot, h); };
+            parent.Controls.Add(h);
+            return h;
+        }
+
+        /// <summary>A new shortcut was recorded: refuse duplicates (naming the other action), else save and re-register live.</summary>
+        void HotkeyPicked(int slot, HotkeyBox box)
+        {
+            var boxes = new[] { hkToggle, hkLayout, hkPreset };
+            var specs = new[] { S.HotkeyToggle, S.HotkeyLayout, S.HotkeyPreset };
+            var values = new List<Keys>();
+            foreach (var b in boxes) values.Add(b.Value);
+            int other = HotkeySpec.FindConflict(values, slot);
+            if (other >= 0)
+            {
+                hkProblem.ForeColor = Theme.Warn;
+                hkProblem.Text = HotkeySpec.Format(box.Value) + " is already used by \"" + HotkeyActions[other] + "\". Pick another one.";
+                loading = true;
+                try { box.Value = HotkeyValue(specs[slot]); } finally { loading = false; }
+                return;
+            }
+            string spec = HotkeySpec.Format(box.Value);
+            if (slot == 0) S.HotkeyToggle = spec; else if (slot == 1) S.HotkeyLayout = spec; else S.HotkeyPreset = spec;
+            app.HotkeysChanged();
+            Changed();
+            hkProblem.ForeColor = app.HotkeyProblem != null ? Theme.Warn : Theme.Sub;
+            hkProblem.Text = app.HotkeyProblem ?? (box.Value == Keys.None ? HotkeyActions[slot] + " has no shortcut now." : "Saved. " + spec + " works right away.");
+        }
+
         // ================= refresh / status =================
 
         public void RefreshFromApp()
@@ -900,7 +931,7 @@ namespace Fizz
                 rateBox.SelectedIndex = S.SampleMs <= 250 ? 0 : S.SampleMs <= 333 ? 1 : S.SampleMs <= 500 ? 2 : 3;
                 screenBox.SelectedIndex = S.MainScreenOnly ? 1 : 0;
                 windowedBox.SelectedIndex = S.PinInWindow ? 0 : 1;
-                hkToggle.Text = S.HotkeyToggle; hkLayout.Text = S.HotkeyLayout; hkPreset.Text = S.HotkeyPreset;
+                hkToggle.Value = HotkeyValue(S.HotkeyToggle); hkLayout.Value = HotkeyValue(S.HotkeyLayout); hkPreset.Value = HotkeyValue(S.HotkeyPreset);
                 hkProblem.Text = app.HotkeyProblem ?? "";
                 startWin.Checked = S.StartWithWindows;
                 summaryCheck.Checked = S.SessionSummary;

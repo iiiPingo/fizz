@@ -341,20 +341,28 @@ namespace Fizz
             try { Native.ChangeWindowMessageFilterEx(Handle, exitMsg, Native.MSGFLT_ALLOW, IntPtr.Zero); } catch { }
         }
 
-        /// <summary>Registers "Ctrl+Alt+F" style hotkeys. Returns null on success, else a reason.</summary>
+        /// <summary>
+        /// Registers "Ctrl+Alt+F" style hotkeys. "None" (Unassigned) just frees the slot. Returns null on success, else a reason.
+        /// </summary>
         public string Register(int id, string spec)
         {
             Native.UnregisterHotKey(Handle, id);
+            if (HotkeySpec.IsUnassigned(spec)) return null;
             uint mods, vk;
             if (!ParseHotkey(spec, out mods, out vk)) return "can't read \"" + spec + "\"";
             if (!Native.RegisterHotKey(Handle, id, mods | Native.MOD_NOREPEAT, vk)) return spec + " is already used by another app";
             return null;
         }
 
+        /// <summary>
+        /// 1.3.0 strings ("Ctrl+Alt+F", "ctrl + shift + f10", "Alt+1") plus 2.0's single F1 to F24. "None" is not a key (false).
+        /// </summary>
         public static bool ParseHotkey(string spec, out uint mods, out uint vk)
         {
             mods = 0; vk = 0;
-            if (string.IsNullOrWhiteSpace(spec)) return false;
+            if (string.IsNullOrWhiteSpace(spec) || HotkeySpec.IsUnassigned(spec)) return false;
+            Keys combo;
+            if (HotkeySpec.TryParse(spec, out combo) && combo != Keys.None) return HotkeySpec.ToNative(combo, out mods, out vk);
             foreach (var raw in spec.Split('+'))
             {
                 string p = raw.Trim().ToLowerInvariant();

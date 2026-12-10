@@ -268,19 +268,21 @@ namespace Fizz
 
         // ================= hotkeys =================
 
+        /// <summary>(Re)registers all three hotkeys right away. "None" leaves a slot unassigned.</summary>
         void RegisterHotkeys()
         {
             var problems = new List<string>();
             string e1 = hub.Register(1, Settings.HotkeyToggle), e2 = hub.Register(2, Settings.HotkeyLayout), e3 = hub.Register(3, Settings.HotkeyPreset);
-            if (e1 != null) problems.Add("toggle: " + e1);
-            if (e2 != null) problems.Add("layout: " + e2);
-            if (e3 != null) problems.Add("preset: " + e3);
-            HotkeyProblem = problems.Count == 0 ? null : "Hotkeys not set: " + string.Join("; ", problems);
+            if (e1 != null) problems.Add("Show / hide: " + e1);
+            if (e2 != null) problems.Add("Switch layout: " + e2);
+            if (e3 != null) problems.Add("Next preset: " + e3);
+            HotkeyProblem = problems.Count == 0 ? null : "Hotkey not set. " + string.Join("; ", problems) + ".";
             if (HotkeyProblem != null) Log.Warn(HotkeyProblem);
         }
 
         void OnHotkey(int id)
         {
+            if (HotkeyBox.AnyRecording) return; // you're recording a new shortcut in Settings: don't act on the old one
             if (id == 1) { userHidden = !userHidden; Log.Info("Overlay " + (userHidden ? "hidden" : "shown") + " by hotkey"); }
             else if (id == 2)
             {
@@ -841,7 +843,8 @@ namespace Fizz
             show.DropDownItems.Add(Check("Only in games (auto)", !Settings.AlwaysShow, () => { Settings.Mode = "Auto"; SettingsChanged(); }));
             show.DropDownItems.Add(Check("Always on", Settings.AlwaysShow, () => { Settings.Mode = "Always"; SettingsChanged(); }));
             show.DropDownItems.Add(new ToolStripSeparator());
-            show.DropDownItems.Add(Check("Hidden for now    " + Settings.HotkeyToggle, userHidden, () => { userHidden = !userHidden; }));
+            string hk = HotkeySpec.IsUnassigned(Settings.HotkeyToggle) ? "" : "    " + Settings.HotkeyToggle;
+            show.DropDownItems.Add(Check("Hidden for now" + hk, userHidden, () => { userHidden = !userHidden; }));
             menu.Items.Add(show);
 
             var presets = Item("Preset", null);
