@@ -8,19 +8,22 @@ namespace Fizz
     internal enum ThemeMode { Dark, Oled, Light }
 
     /// <summary>
-    /// The settings window and tray menu colours: Dark (default, the same as before), OLED or Light, picked on the
-    /// Advanced page (saved as "Theme" in settings.json). The overlay keeps its own look. Fizz's cherry-pink accent.
+    /// The settings window and tray menu colours: OLED (default), Dark or Light, picked on the Appearance page
+    /// (saved as "Theme" in settings.json). Flat matte surfaces, no gradients. The overlay keeps its own look.
     /// </summary>
     internal static class Theme
     {
-        static Palette p = Palette.Dark;
+        static Palette p = Palette.Oled;
         public static Palette P { get { return p; } }
         public static ThemeMode Mode { get { return p.Mode; } }
         public static bool IsLight { get { return p.Mode == ThemeMode.Light; } }
 
         public static Color Bg { get { return p.Bg; } }             // page canvas
         public static Color Panel { get { return p.Panel; } }       // menus
-        public static Color Card { get { return p.Card; } }         // buttons, inputs, lists
+        public static Color Card { get { return p.Card; } }         // matte cards that group a page's settings
+        public static Color CardHover { get { return p.CardHover; } }
+        public static Color ControlBg { get { return p.ControlBg; } }       // buttons, inputs, dropdowns, lists (on a card)
+        public static Color ControlHover { get { return p.ControlHover; } }
         public static Color Hover { get { return p.Hover; } }
         public static Color Selected { get { return p.Selected; } }
         public static Color Border { get { return p.Border; } }
@@ -59,9 +62,9 @@ namespace Fizz
         {
             switch ((s ?? "").Trim().ToLowerInvariant())
             {
-                case "oled": return ThemeMode.Oled;
+                case "dark": return ThemeMode.Dark;
                 case "light": return ThemeMode.Light;
-                default: return ThemeMode.Dark;
+                default: return ThemeMode.Oled; // 2.0: OLED is the default (fresh installs, missing or unknown value)
             }
         }
 
@@ -101,21 +104,55 @@ namespace Fizz
         static readonly string UiDisplaySemi = FontExists("Segoe UI Variable Display Semibold") ? "Segoe UI Variable Display Semibold" : null;
         public static readonly string IconFont = FontExists("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
         // the app window and tray menu use Outfit (built into Fizz.exe); Segoe UI if it couldn't be loaded. The overlay keeps its own font.
-        public static Font Ui(float size) { return AppFonts.Regular != null ? new Font(AppFonts.Regular, size) : new Font(UiFamily, size); }
+        public static Font Ui(float size) { size *= Zoom; return AppFonts.Regular != null ? new Font(AppFonts.Regular, size) : new Font(UiFamily, size); }
         public static Font UiSemi(float size)
         {
+            size *= Zoom;
             if (AppFonts.SemiBold != null) return new Font(AppFonts.SemiBold, size);
             return UiSemiFamily != null ? new Font(UiSemiFamily, size) : new Font(UiFamily, size, FontStyle.Bold);
         }
         public static Font UiTitle(float size)
         {
-            if (AppFonts.SemiBold != null) return new Font(AppFonts.SemiBold, size);
-            return UiDisplaySemi != null ? new Font(UiDisplaySemi, size) : UiSemi(size);
+            if (AppFonts.SemiBold != null) return new Font(AppFonts.SemiBold, size * Zoom);
+            return UiDisplaySemi != null ? new Font(UiDisplaySemi, size * Zoom) : UiSemi(size);
         }
+
+        /// <summary>Black or white, whichever reads better on <paramref name="bg"/> (primary buttons on any accent).</summary>
+        public static Color OnColor(Color bg)
+        {
+            double l = 0.2126 * Lin(bg.R) + 0.7152 * Lin(bg.G) + 0.0722 * Lin(bg.B);
+            // white text until it would drop under ~2.7:1 (Fizz pink keeps white text; honey, mint, silver get dark text)
+            return l > 0.34 ? Color.FromArgb(0x14, 0x12, 0x10) : Color.White;
+        }
+
+        static double Lin(int c) { double v = c / 255.0; return v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4); }
 
         // Segoe Fluent Icons / MDL2 glyphs
         public const string GStats = "\uE9D9", GLook = "\uE790", GGames = "\uE7FC", GAdvanced = "\uE713", GUp = "\uE70E", GDown = "\uE70D", GCheck = "\uE73E";
-        public const string GOverlay = "\uE7F4", GSessions = "\uE81C", GSensors = "\uE950";
+        public const string GOverlay = "\uE7F4", GSessions = "\uE81C", GSensors = "\uE950", GKeyboard = "\uE765";
+
+        // ---------- UI zoom (Settings window, dialogs and tray menu; the overlay has its own font size) ----------
+
+        public const int ZoomMin = 80, ZoomMax = 150, ZoomStep = 10, ZoomDefault = 100;
+        static int zoom = ZoomDefault;
+
+        /// <summary>UI zoom in percent (80..150).</summary>
+        public static int UiZoom { get { return zoom; } }
+        /// <summary>UI zoom as a factor (1 = 100%).</summary>
+        public static float Zoom { get { return zoom / 100f; } }
+        public static void SetZoom(int percent) { zoom = ClampZoom(percent); }
+
+        public static int ClampZoom(int percent) { return Math.Max(ZoomMin, Math.Min(ZoomMax, percent)); }
+
+        /// <summary>One step in or out (+1 / -1), snapped to the 10% grid and clamped.</summary>
+        public static int StepZoom(int percent, int direction)
+        {
+            int snapped = (int)Math.Round(ClampZoom(percent) / (double)ZoomStep) * ZoomStep;
+            return ClampZoom(snapped + Math.Sign(direction) * ZoomStep);
+        }
+
+        /// <summary>Pixels per 96-dpi unit: the monitor's DPI scale times the UI zoom.</summary>
+        public static float EffectiveScale(float dpiScale, int zoomPercent) { return dpiScale * (ClampZoom(zoomPercent) / 100f); }
 
         public static bool Win11 { get { return Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22000; } }
 
@@ -143,50 +180,49 @@ namespace Fizz
         }
     }
 
-    /// <summary>One theme's colours (Fizz 2.0 tokens): Dark (default), OLED (pure black) and Light (warm sand).</summary>
+    /// <summary>One theme's colours (Fizz 2.0 matte tokens): OLED (default, pure black), Dark and Light (warm sand).</summary>
     internal sealed class Palette
     {
         public ThemeMode Mode;
-        public Color Bg, Panel, Card, Hover, Selected, Border, Text, Sub, Dim, Nav, NavSelected, NavHover,
+        public Color Bg, Panel, Card, CardHover, ControlBg, ControlHover, Hover, Selected, Border, Text, Sub, Dim, Nav, NavSelected, NavHover,
             Edge, EdgeHover, HostEdge, NumEdge, NumDivider, Thumb, Warn, Red, Hairline, TopRim;
 
-        static Color G(int v) { return Color.FromArgb(v, v, v); }
         static Color H(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
 
-        // Dark: #202020 canvas, #1B1B1B side menu, #2D2D2D cards
-        public static readonly Palette Dark = new Palette
-        {
-            Mode = ThemeMode.Dark,
-            Bg = H(0x202020), Panel = H(0x282828), Card = H(0x2D2D2D), Hover = H(0x3A3A3A), Selected = H(0x464646), Border = H(0x3E3E3E),
-            Text = H(0xF2F2F2), Sub = H(0xAAAAAA), Dim = H(0x787878), Nav = H(0x1B1B1B), NavSelected = H(0x2D2D2D), NavHover = H(0x242424),
-            Edge = Color.FromArgb(38, 255, 255, 255), EdgeHover = Color.FromArgb(70, 255, 255, 255),
-            HostEdge = H(0x3A3A3A), NumEdge = H(0x4E4E4E), NumDivider = H(0x464646), Thumb = H(0x5F5F5F),
-            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = Color.Empty, TopRim = Color.Empty,
-        };
-
-        // OLED: pure black canvas and side menu, #131316 cards, #1F1F24 hairlines
+        // OLED: pure black canvas and side menu, #111114 cards, #18181D controls, #23232A borders
         public static readonly Palette Oled = new Palette
         {
             Mode = ThemeMode.Oled,
-            Bg = H(0x000000), Panel = H(0x0D0D10), Card = H(0x131316), Hover = H(0x202026), Selected = H(0x2A2A31), Border = H(0x1F1F24),
-            Text = H(0xF2F2F2), Sub = G(170), Dim = G(120), Nav = H(0x000000), NavSelected = H(0x131316), NavHover = H(0x0D0D10),
-            Edge = H(0x1F1F24), EdgeHover = H(0x2C2C33),
-            HostEdge = H(0x1F1F24), NumEdge = H(0x2C2C33), NumDivider = H(0x1F1F24), Thumb = H(0x3A3A42),
-            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = H(0x1F1F24), TopRim = Color.Empty,
+            Bg = H(0x000000), Nav = H(0x000000), Panel = H(0x111114), Card = H(0x111114), CardHover = H(0x19191E),
+            ControlBg = H(0x18181D), ControlHover = H(0x23232A), Hover = H(0x23232A), Selected = H(0x2C2C34), Border = H(0x23232A),
+            Text = H(0xF2F2F2), Sub = H(0x9A9AA4), Dim = H(0x686872), NavSelected = H(0x141418), NavHover = H(0x0C0C0F),
+            Edge = H(0x23232A), EdgeHover = H(0x34343D), HostEdge = H(0x23232A), NumEdge = H(0x2C2C34), NumDivider = H(0x23232A), Thumb = H(0x3A3A42),
+            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = H(0x1C1C22), TopRim = Color.Empty,
         };
 
-        // Light (warm sand): #EAE5DC canvas, #E2DCD1 side menu, #F4F0E8 cards with a #FCF9F4 top rim, #1E1B18 / #6B6359 text
+        // Dark: #1C1C1F canvas, #161619 side menu, #242429 cards, #2B2B31 controls, #34343C borders
+        public static readonly Palette Dark = new Palette
+        {
+            Mode = ThemeMode.Dark,
+            Bg = H(0x1C1C1F), Nav = H(0x161619), Panel = H(0x242429), Card = H(0x242429), CardHover = H(0x2A2A30),
+            ControlBg = H(0x2B2B31), ControlHover = H(0x34343C), Hover = H(0x34343C), Selected = H(0x3C3C45), Border = H(0x34343C),
+            Text = H(0xF2F2F2), Sub = H(0xA6A6AE), Dim = H(0x74747C), NavSelected = H(0x242429), NavHover = H(0x1E1E22),
+            Edge = H(0x34343C), EdgeHover = H(0x45454E), HostEdge = H(0x34343C), NumEdge = H(0x3C3C45), NumDivider = H(0x34343C), Thumb = H(0x55555E),
+            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = H(0x26262B), TopRim = Color.Empty,
+        };
+
+        // Light (warm sand): #EAE5DC canvas, #E2DCD1 side menu, #F4F0E8 cards, #1E1B18 / #6B6359 text
         public static readonly Palette Light = new Palette
         {
             Mode = ThemeMode.Light,
-            Bg = H(0xEAE5DC), Panel = H(0xF4F0E8), Card = H(0xF4F0E8), Hover = H(0xEFEAE0), Selected = H(0xE2DBCE), Border = H(0xD6CFC3),
-            Text = H(0x1E1B18), Sub = H(0x6B6359), Dim = H(0x8F867A), Nav = H(0xE2DCD1), NavSelected = H(0xF4F0E8), NavHover = H(0xE8E2D8),
-            Edge = H(0xD6CFC3), EdgeHover = H(0xC2B9AB),
-            HostEdge = H(0xD6CFC3), NumEdge = H(0xC9C1B4), NumDivider = H(0xDDD6CA), Thumb = H(0xB3AA9C),
-            Warn = H(0x9D5D00), Red = H(0xC42B1C), Hairline = H(0xD6CFC3), TopRim = H(0xFCF9F4),
+            Bg = H(0xEAE5DC), Nav = H(0xE2DCD1), Panel = H(0xF4F0E8), Card = H(0xF4F0E8), CardHover = H(0xF7F4EE),
+            ControlBg = H(0xFBF8F3), ControlHover = H(0xEFEAE0), Hover = H(0xEFEAE0), Selected = H(0xE2DBCE), Border = H(0xD6CFC3),
+            Text = H(0x1E1B18), Sub = H(0x6B6359), Dim = H(0x8F867A), NavSelected = H(0xF4F0E8), NavHover = H(0xE8E2D8),
+            Edge = H(0xD6CFC3), EdgeHover = H(0xC2B9AB), HostEdge = H(0xD6CFC3), NumEdge = H(0xC9C1B4), NumDivider = H(0xDDD6CA), Thumb = H(0xB3AA9C),
+            Warn = H(0x9D5D00), Red = H(0xC42B1C), Hairline = H(0xD6CFC3), TopRim = Color.Empty,
         };
 
-        public static Palette For(ThemeMode m) { return m == ThemeMode.Oled ? Oled : m == ThemeMode.Light ? Light : Dark; }
+        public static Palette For(ThemeMode m) { return m == ThemeMode.Dark ? Dark : m == ThemeMode.Light ? Light : Oled; }
     }
 
     /// <summary>
@@ -238,12 +274,33 @@ namespace Fizz
     }
 
     /// <summary>
-    /// Windows 11 style dark menus: rounded popup corners, rounded hover highlight, a plain accent tick
-    /// instead of the old square check box, roomier rows.
+    /// Windows 11 style matte menus: rounded popup corners (DWM), one clean 1px border, 5px inner padding, a gliding hover
+    /// pill inset from the edge, a plain accent tick instead of the old square check box, roomier rows.
     /// </summary>
     internal sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
     {
         public DarkMenuRenderer() : base(new DarkColors()) { RoundedEdges = false; }
+
+        /// <summary>
+        /// Call before a menu (and its submenus) first shows: 5px padding all round and, on Windows 11, no classic
+        /// rectangular drop shadow (DWM gives rounded popups their own soft shadow; the old one showed as a dark bar).
+        /// </summary>
+        public static void Prepare(ToolStripDropDown dd)
+        {
+            if (dd == null) return;
+            dd.Padding = new Padding(5);
+            try { if (Theme.Win11 && dd.DropShadowEnabled) dd.DropShadowEnabled = false; } catch { }
+            foreach (ToolStripItem it in dd.Items)
+            {
+                var mi = it as ToolStripMenuItem;
+                if (mi != null && mi.HasDropDownItems)
+                {
+                    var sub = mi.DropDown;
+                    if (sub.Renderer != dd.Renderer) sub.Renderer = dd.Renderer;
+                    Prepare(sub);
+                }
+            }
+        }
 
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
@@ -281,8 +338,9 @@ namespace Fizz
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            // Windows 11 draws its own thin border around the rounded popup
+            // Windows 11 draws the one thin border around the rounded popup (DWM attribute 34): never a second one
             if (Theme.Win11 && e.ToolStrip is ToolStripDropDown) return;
+            if (!(e.ToolStrip is ToolStripDropDown)) return;
             using (var p = new Pen(Theme.Border)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
         }
 
@@ -304,17 +362,17 @@ namespace Fizz
                 gl.Hot = hot;
             }
             if (hot == null) return;
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            // drawn in this row's coordinates; each row paints its own slice of the pill while it moves
-            var r = new RectangleF(4, gl.Y.Value - e.Item.Bounds.Y + 1, e.Item.Width - 8, hot.Height - 2);
+            // drawn in this row's coordinates; each row paints its own slice of the pill while it moves.
+            // Rows already sit inside the menu's 5px padding, so the pill never touches the outer border.
+            var r = new RectangleF(1.5f, gl.Y.Value - e.Item.Bounds.Y + 1.5f, e.Item.Width - 3f, hot.Height - 3f);
             if (r.Bottom <= 0 || r.Top >= e.Item.Height) return;
-            Ui.Fill(e.Graphics, r, hot.Pressed ? Theme.Selected : Theme.Hover, 4);
+            Ui.Fill(e.Graphics, r, hot.Pressed ? Theme.Selected : Theme.ControlHover, 6);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;
-            using (var p = new Pen(Theme.Border)) e.Graphics.DrawLine(p, 12, y, e.Item.Width - 12, y);
+            using (var p = new Pen(Theme.Border)) e.Graphics.DrawLine(p, 8, y, e.Item.Width - 8, y);
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
@@ -343,7 +401,7 @@ namespace Fizz
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = e.ImageRectangle;
             float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, k = Math.Max(3.5f, r.Width * 0.26f);
-            using (var p = new Pen(Theme.Accent, Math.Max(1.8f, r.Width / 9f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var p = new Pen(Theme.AccentText, Math.Max(1.8f, r.Width / 9f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 g.DrawLines(p, new[] { new PointF(cx - k, cy + 0.1f * k), new PointF(cx - 0.3f * k, cy + 0.75f * k), new PointF(cx + k, cy - 0.7f * k) });
         }
 
@@ -355,9 +413,9 @@ namespace Fizz
             public override Color ImageMarginGradientEnd { get { return Theme.Panel; } }
             public override Color MenuBorder { get { return Theme.Border; } }
             public override Color MenuItemBorder { get { return Color.Transparent; } }
-            public override Color MenuItemSelected { get { return Theme.Hover; } }
-            public override Color MenuItemSelectedGradientBegin { get { return Theme.Hover; } }
-            public override Color MenuItemSelectedGradientEnd { get { return Theme.Hover; } }
+            public override Color MenuItemSelected { get { return Theme.ControlHover; } }
+            public override Color MenuItemSelectedGradientBegin { get { return Theme.ControlHover; } }
+            public override Color MenuItemSelectedGradientEnd { get { return Theme.ControlHover; } }
             public override Color MenuItemPressedGradientBegin { get { return Theme.Selected; } }
             public override Color MenuItemPressedGradientEnd { get { return Theme.Selected; } }
             public override Color SeparatorDark { get { return Theme.Border; } }

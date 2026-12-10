@@ -127,7 +127,7 @@ namespace Fizz
             int cw = S(380), ch = S(118);
             card = new Rectangle((area.Width - cw) / 2, (area.Height - ch) / 2, cw, ch);
             done = new RoundButton { Text = "Done", ForeColor = Color.White, BackColor = Theme.Accent, Font = hintFont };
-            cancel = new RoundButton { Text = "Cancel", ForeColor = Theme.Text, BackColor = Theme.Card, Font = hintFont };
+            cancel = new RoundButton { Text = "Cancel", ForeColor = Theme.Text, BackColor = Theme.ControlBg, Font = hintFont };
             done.SetBounds(card.Right - S(16) - S(88), card.Bottom - S(14) - S(32), S(88), S(32));
             cancel.SetBounds(done.Left - S(8) - S(88), done.Top, S(88), S(32));
             done.Click += (s, e) => Save();
@@ -241,7 +241,7 @@ namespace Fizz
             }
 
             // hint card
-            Ui.Fill(g, card, Theme.Card, S(12));
+            Surface.Card(g, card, S(12), Theme.Card);
             Ui.Stroke(g, card, Theme.Border, S(12));
             var textR = new Rectangle(card.X + S(16), card.Y + S(12), card.Width - S(32), S(24));
             TextRenderer.DrawText(g, CurrentHint(), titleFont, textR, Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);

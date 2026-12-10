@@ -7,104 +7,49 @@ using System.Drawing.Imaging;
 namespace Fizz
 {
     /// <summary>
-    /// Fizz 2.0 surfaces: cards, pills and primary buttons with a soft sheen and a 1px top catch-light on Dark/OLED
-    /// (a warm top rim on Light), plus the accent-following Fizz logo. Every GDI object is disposed right away.
+    /// Fizz 2.0 surfaces: flat matte cards, pills and primary buttons. Solid fills and a crisp 1px border, no gradients
+    /// or sheens. Plus the accent-following Fizz logo. Every GDI object is disposed right away.
     /// </summary>
     internal static class Surface
     {
-        static readonly Color LightRim = Color.FromArgb(0xFC, 0xF9, 0xF4);
-
-        /// <summary>A raised card: fill, sheen, top light and a 1px border.</summary>
+        /// <summary>A matte card: one solid fill and a 1px <see cref="Theme.Border"/> on the half pixel (crisp, never blurry).</summary>
         public static void Card(Graphics g, RectangleF r, float radius, Color fill)
         {
-            if (r.Width < 1 || r.Height < 1) return;
-            var old = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Ui.Round(r, radius))
-            {
-                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-                if (!Theme.IsLight) Sheen(g, path, r, 14);
-                TopLight(g, r, radius);
-                using (var p = new Pen(Theme.Border)) g.DrawPath(p, path);
-            }
-            g.SmoothingMode = old;
+            Card(g, r, radius, fill, Theme.Border);
         }
 
-        /// <summary>A fully rounded pill (radius = half the height).</summary>
-        public static void Pill(Graphics g, RectangleF r, Color fill, bool sheen)
+        public static void Card(Graphics g, RectangleF r, float radius, Color fill, Color border)
         {
             if (r.Width < 1 || r.Height < 1) return;
-            var old = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float radius = r.Height / 2f;
-            using (var path = Ui.Round(r, radius))
-            {
-                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-                if (sheen && !Theme.IsLight) Sheen(g, path, r, 16);
-                if (sheen) TopLight(g, r, radius);
-            }
-            g.SmoothingMode = old;
+            var st = Ui.Smooth(g);
+            Ui.Fill(g, r, fill, radius);
+            if (!border.IsEmpty) Ui.Stroke(g, r, border, radius);
+            g.Restore(st);
         }
 
-        /// <summary>The accent "do it" button.</summary>
+        /// <summary>A fully rounded pill (radius = half the height), flat.</summary>
+        public static void Pill(Graphics g, RectangleF r, Color fill, bool border)
+        {
+            if (r.Width < 1 || r.Height < 1) return;
+            var st = Ui.Smooth(g);
+            Ui.Fill(g, r, fill, r.Height / 2f);
+            if (border) Ui.Stroke(g, r, Theme.Border, r.Height / 2f);
+            g.Restore(st);
+        }
+
+        /// <summary>The accent fill for a primary button: a touch brighter on hover, darker while pressed.</summary>
+        public static Color PrimaryFill(Color accent, bool hover, bool pressed)
+        {
+            return pressed ? Theme.Mix(accent, Color.Black, 0.14f) : hover ? Theme.Mix(accent, Color.White, 0.10f) : accent;
+        }
+
+        /// <summary>The accent "do it" button: one solid accent fill, nothing else.</summary>
         public static void PrimaryButton(Graphics g, RectangleF r, Color accent, bool hover, bool pressed, float radius)
         {
             if (r.Width < 1 || r.Height < 1) return;
-            var old = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            Color fill = pressed ? Theme.Mix(accent, Color.Black, 0.14f) : hover ? Theme.Mix(accent, Color.White, 0.10f) : accent;
-            using (var path = Ui.Round(r, radius))
-            {
-                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-                if (!pressed)
-                {
-                    Sheen(g, path, r, Theme.IsLight ? 18 : 26);
-                    if (!Theme.IsLight) CatchLight(g, r, radius, 70);
-                }
-            }
-            g.SmoothingMode = old;
-        }
-
-        /// <summary>Top few percent a touch lighter, fading out by ~45% of the height.</summary>
-        static void Sheen(Graphics g, GraphicsPath clip, RectangleF r, int alpha)
-        {
-            float h = Math.Max(2f, r.Height * 0.45f);
-            var band = new RectangleF(r.X, r.Y, r.Width, h);
-            using (var b = new LinearGradientBrush(new PointF(0, r.Y - 0.5f), new PointF(0, r.Y + h), Color.FromArgb(alpha, 255, 255, 255), Color.FromArgb(0, 255, 255, 255)))
-            {
-                var state = g.Save();
-                g.SetClip(clip, CombineMode.Intersect);
-                g.FillRectangle(b, band);
-                g.Restore(state);
-            }
-        }
-
-        static void TopLight(Graphics g, RectangleF r, float radius)
-        {
-            if (Theme.IsLight)
-            {
-                float inset = Math.Min(radius, r.Width / 2f);
-                using (var p = new Pen(LightRim)) g.DrawLine(p, r.X + inset, r.Y + 1, r.Right - inset, r.Y + 1);
-            }
-            else CatchLight(g, r, radius, Theme.Mode == ThemeMode.Oled ? 34 : 40);
-        }
-
-        /// <summary>1px white line along the top edge, fading out toward the corners.</summary>
-        static void CatchLight(Graphics g, RectangleF r, float radius, int alpha)
-        {
-            float inset = Math.Min(radius * 0.7f, r.Width / 3f);
-            float x1 = r.X + inset, x2 = r.Right - inset;
-            if (x2 - x1 < 2) return;
-            using (var b = new LinearGradientBrush(new PointF(x1 - 0.5f, 0), new PointF(x2 + 0.5f, 0), Color.Transparent, Color.Transparent))
-            {
-                var blend = new ColorBlend(4)
-                {
-                    Colors = new[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(alpha, 255, 255, 255), Color.FromArgb(alpha, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) },
-                    Positions = new[] { 0f, 0.25f, 0.75f, 1f }
-                };
-                b.InterpolationColors = blend;
-                using (var p = new Pen(b, 1f)) g.DrawLine(p, x1, r.Y + 0.5f, x2, r.Y + 0.5f);
-            }
+            var st = Ui.Smooth(g);
+            Ui.Fill(g, r, PrimaryFill(accent, hover, pressed), radius);
+            g.Restore(st);
         }
 
         // ---------- logo ----------

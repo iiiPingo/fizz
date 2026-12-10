@@ -46,7 +46,7 @@ namespace Fizz
             notes = new NotesView { Text = CleanNotes(release.Body), Font = Font };
             progress = new Label { Text = "", ForeColor = Theme.Sub, AutoSize = false, BackColor = Color.Transparent, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
             update = new RoundButton { Text = "Download & update", ForeColor = Color.White, BackColor = Theme.Accent, HoverColor = Theme.Mix(Theme.Accent, Color.White, 0.15f) };
-            later = new RoundButton { Text = "Not now", ForeColor = Theme.Text, BackColor = Theme.Card };
+            later = new RoundButton { Text = "Not now", ForeColor = Theme.Text, BackColor = Theme.ControlBg };
             update.Click += (s, e) => StartUpdate();
             later.Click += (s, e) => Close();
             if (string.IsNullOrEmpty(release.ZipUrl)) { update.Enabled = false; progress.Text = "This release has no download yet."; }
@@ -235,7 +235,7 @@ namespace Fizz
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 using (var bg = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(bg, ClientRectangle);
                 var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-                Ui.Fill(g, r, Theme.Card, 10);
+                Surface.Card(g, r, 10, Theme.Card);
                 Ui.Stroke(g, r, Theme.Border, 10);
                 int pad = Pad, w = Width - pad * 2 - 6;
                 var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;

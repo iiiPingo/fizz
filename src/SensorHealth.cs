@@ -110,8 +110,8 @@ namespace Fizz
         public SensorHealthCard()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            pawnBtn = new RoundButton { ForeColor = Theme.Text, BackColor = Theme.Hover, Visible = false };
-            pmBtn = new RoundButton { ForeColor = Theme.Text, BackColor = Theme.Hover, Visible = false };
+            pawnBtn = new RoundButton { ForeColor = Theme.Text, BackColor = Theme.ControlBg, Visible = false };
+            pmBtn = new RoundButton { ForeColor = Theme.Text, BackColor = Theme.ControlBg, Visible = false };
             pawnBtn.Click += (s, e) => { var a = PawnIoAction; if (a != null) a(); };
             pmBtn.Click += (s, e) => { var a = PresentMonAction; if (a != null) a(); };
             Controls.Add(pawnBtn);
@@ -170,7 +170,7 @@ namespace Fizz
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var bg = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(bg, ClientRectangle);
             var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            Ui.Fill(g, r, Theme.Card, S(10));
+            Surface.Card(g, r, S(10), Theme.Card);
             Ui.Stroke(g, r, Theme.Border, S(10));
             if (titleFont == null) titleFont = Theme.UiSemi(Font.SizeInPoints * 1.05f);
             if (nameFont == null) nameFont = Theme.UiSemi(Font.SizeInPoints);

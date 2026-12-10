@@ -1046,6 +1046,8 @@ namespace Fizz
 
         Font headFont;
 
+        int menuZoom = Theme.ZoomDefault;
+
         void BuildMenu()
         {
             // the menu is rebuilt on every open: free the old items (and their submenus) instead of leaking them
@@ -1053,6 +1055,13 @@ namespace Fizz
             menu.Items.CopyTo(old, 0);
             menu.Items.Clear();
             foreach (var it in old) it.Dispose();
+            if (menuZoom != Theme.UiZoom)
+            {
+                // UI zoom changed since the last open: fresh fonts at the new size
+                menuZoom = Theme.UiZoom;
+                var oldFont = menu.Font; menu.Font = Theme.Ui(10f); oldFont.Dispose();
+                if (headFont != null) { headFont.Dispose(); headFont = null; }
+            }
             var head = new ToolStripMenuItem("Fizz" + (Elevated ? "" : "  (limited: not admin)")) { Enabled = false, Padding = new Padding(0, 4, 0, 4) };
             head.Font = headFont ?? (headFont = Theme.UiSemi(10f));
             menu.Items.Add(head);
@@ -1132,6 +1141,7 @@ namespace Fizz
             menu.Items.Add(Item("Open Fizz data folder", () => Process.Start("explorer.exe", "\"" + Log.Dir + "\"")));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(Item("Exit", () => ExitApp(0)));
+            DarkMenuRenderer.Prepare(menu);
         }
 
         /// <summary>Never treat this exe as a game again (also ends its session now).</summary>

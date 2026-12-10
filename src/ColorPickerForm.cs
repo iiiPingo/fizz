@@ -48,16 +48,16 @@ namespace Fizz
             using (var g = CreateGraphics()) k = g.DpiX / 96f;
 
             hex.BorderStyle = BorderStyle.None;
-            hex.BackColor = Theme.Card;
+            hex.BackColor = Theme.ControlBg;
             hex.ForeColor = Theme.Text;
             hex.Font = Font;
             hex.MaxLength = 7;
             hex.TextChanged += (s, e) => OnHexTyped();
             Controls.Add(hex);
 
-            ok.Text = "OK"; ok.ForeColor = Theme.Text; ok.BackColor = Theme.Card;
+            ok.Text = "OK"; ok.ForeColor = Theme.Text; ok.BackColor = Theme.ControlBg;
             ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
-            cancel.Text = "Cancel"; cancel.ForeColor = Theme.Text; cancel.BackColor = Theme.Card;
+            cancel.Text = "Cancel"; cancel.ForeColor = Theme.Text; cancel.BackColor = Theme.ControlBg;
             cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(ok); Controls.Add(cancel);
             AcceptButton = ok;
@@ -238,7 +238,7 @@ namespace Fizz
             Ui.Stroke(g, prevRect, Theme.Border, S(8));
 
             // hex box host
-            Surface.Card(g, hexHost, S(8), Theme.Card);
+            Surface.Card(g, hexHost, S(8), Theme.ControlBg);
 
             // swatches
             int n = Theme.Swatches.Length;

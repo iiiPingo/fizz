@@ -293,15 +293,16 @@ namespace Fizz.Tests
         static void ThemeTests()
         {
             Ok(Theme.ParseMode("dark") == ThemeMode.Dark && Theme.ParseMode("OLED") == ThemeMode.Oled && Theme.ParseMode(" light ") == ThemeMode.Light, "theme names parse");
-            Ok(Theme.ParseMode(null) == ThemeMode.Dark && Theme.ParseMode("purple") == ThemeMode.Dark, "unknown theme is Dark");
+            Ok(Theme.ParseMode(null) == ThemeMode.Oled && Theme.ParseMode("purple") == ThemeMode.Oled, "unknown theme is OLED (2.0 default)");
             foreach (ThemeMode m in Enum.GetValues(typeof(ThemeMode))) Ok(Theme.ParseMode(Theme.ModeName(m)) == m, "theme name round trip " + m);
 
             var s = FizzSettings.CreateDefault();
-            Ok(s.UiTheme == "Dark", "new settings use Dark");
-            Ok(FizzSettings.FromJson("{\"Mode\":\"Auto\"}").UiTheme == "Dark", "older settings files (no Theme) stay Dark");
+            Ok(s.UiTheme == "OLED", "new settings use OLED (2.0 default)");
+            Ok(FizzSettings.FromJson("{\"Mode\":\"Auto\"}").UiTheme == "OLED", "settings files with no Theme get OLED");
+            Ok(FizzSettings.FromJson("{\"Theme\":\"Dark\"}").UiTheme == "Dark", "a saved Dark choice is kept");
             Ok(FizzSettings.FromJson("{\"Theme\":\"OLED\"}").UiTheme == "OLED", "OLED loads");
             Ok(FizzSettings.FromJson("{\"Theme\":\"light\"}").UiTheme == "Light", "Light loads (any case)");
-            Ok(FizzSettings.FromJson("{\"Theme\":\"Neon\"}").UiTheme == "Dark", "bad theme repaired to Dark");
+            Ok(FizzSettings.FromJson("{\"Theme\":\"Neon\"}").UiTheme == "OLED", "bad theme repaired to OLED");
             s.UiTheme = "Light";
             string json = s.ToJson();
             Ok(json.Contains("\"Theme\": \"Light\"") || json.Contains("\"Theme\":\"Light\""), "theme saved as \"Theme\"");
@@ -309,16 +310,15 @@ namespace Fizz.Tests
 
             // Dark: the Fizz 2.0 tokens (#202020 / #1B1B1B / #2D2D2D / #3A3A3A / #3E3E3E / #F2F2F2 / #AAAAAA / #787878)
             Theme.SetMode(ThemeMode.Dark);
-            Ok(Theme.Bg == Color.FromArgb(32, 32, 32) && Theme.Card == Color.FromArgb(45, 45, 45) && Theme.Nav == Color.FromArgb(27, 27, 27)
-               && Theme.Hover == Color.FromArgb(58, 58, 58) && Theme.Text == Color.FromArgb(242, 242, 242) && Theme.Sub == Color.FromArgb(170, 170, 170)
-               && Theme.Dim == Color.FromArgb(120, 120, 120) && Theme.Border == Color.FromArgb(62, 62, 62), "Dark palette (2.0 tokens)");
-            Ok(Theme.Hairline.IsEmpty && Theme.AccentText == Theme.Accent, "Dark: no hairlines, plain accent");
+            Ok(Theme.Bg == Color.FromArgb(0x1C, 0x1C, 0x1F) && Theme.Nav == Color.FromArgb(0x16, 0x16, 0x19) && Theme.Card == Color.FromArgb(0x24, 0x24, 0x29)
+               && Theme.ControlBg == Color.FromArgb(0x2B, 0x2B, 0x31) && Theme.Border == Color.FromArgb(0x34, 0x34, 0x3C) && Theme.Text == Color.FromArgb(242, 242, 242), "Dark palette (matte tokens)");
+            Ok(Theme.AccentText == Theme.Accent, "Dark: plain accent");
             Theme.SetMode(ThemeMode.Oled);
-            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.Hairline == Color.FromArgb(0x1F, 0x1F, 0x24), "OLED: pure black, #1F1F24 hairlines");
+            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.Hairline == Color.FromArgb(0x1C, 0x1C, 0x22), "OLED: pure black, #1C1C22 hairlines");
             Theme.SetMode(ThemeMode.Light);
             Ok(Theme.IsLight && Theme.Bg == Color.FromArgb(0xEA, 0xE5, 0xDC) && Theme.Nav == Color.FromArgb(0xE2, 0xDC, 0xD1) && Theme.Card == Color.FromArgb(0xF4, 0xF0, 0xE8)
-               && Theme.Border == Color.FromArgb(0xD6, 0xCF, 0xC3) && Theme.TopRim == Color.FromArgb(0xFC, 0xF9, 0xF4) && Theme.Text == Color.FromArgb(0x1E, 0x1B, 0x18)
-               && Theme.Sub == Color.FromArgb(0x6B, 0x63, 0x59), "Light: warm sand (2.0 tokens)");
+               && Theme.Border == Color.FromArgb(0xD6, 0xCF, 0xC3) && Theme.Text == Color.FromArgb(0x1E, 0x1B, 0x18)
+               && Theme.Sub == Color.FromArgb(0x6B, 0x63, 0x59), "Light: warm sand (matte tokens)");
             Ok(Lum(Theme.AccentText) < Lum(Theme.Accent), "Light: accent text darker than the accent");
             foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
             {

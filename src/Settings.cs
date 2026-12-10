@@ -152,7 +152,7 @@ namespace Fizz
         [DataMember(Order = 19)] public bool CsvLog;
         [DataMember(Order = 20)] public string Screen = "Active";     // Active (screen of the window in front) | Main (always the main screen)
         [DataMember(Order = 21)] public bool PinInWindow = true;      // windowed games: true = inside the game window, false = screen corner
-        [DataMember(Name = "Theme", Order = 22)] public string UiTheme = "Dark"; // settings window + tray menu: Dark | OLED | Light (the overlay keeps its own look)
+        [DataMember(Name = "Theme", Order = 22)] public string UiTheme = "OLED"; // settings window + tray menu: OLED (2.0 default) | Dark | Light (the overlay keeps its own look)
 
         // ---- Fizz 2.0 (every new automation / extra feature starts OFF; look-and-feel keys keep the 1.3.0 look) ----
         [DataMember(Name = "smoothui", Order = 23)] public bool SmoothUi = true;            // animations in the settings window (also follows Windows' own animation setting)
@@ -174,7 +174,7 @@ namespace Fizz
         {
             // DataContractSerializer skips constructors; reset field initializers for members missing from older files.
             Version = 1; Mode = "Auto"; Corner = "TopLeft"; Margin = 12; ActivePreset = "Full";
-            UiTheme = "Dark";
+            UiTheme = "OLED";
             SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E"; OffsetX = OffsetY = 0; Frosted = false;
             FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = false; AutoUpdateCheck = false;
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
@@ -283,7 +283,7 @@ namespace Fizz
             if (Presets == null) Presets = new List<Preset>();
             if (Thresholds == null) Thresholds = new List<ThresholdSetting>();
             if (Games == null) Games = new List<GameRule>();
-            UiTheme = Theme.ModeName(Theme.ParseMode(UiTheme)); // anything unknown is Dark
+            UiTheme = Theme.ModeName(Theme.ParseMode(UiTheme)); // missing or unknown: OLED
             System.Drawing.Color appAccent;
             AppAccent = TryColor(AppAccent, out appAccent) ? Theme.Hex(appAccent) : "#FF5C9E";
             if (NotGames == null) NotGames = new List<string>();

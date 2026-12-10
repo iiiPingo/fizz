@@ -20,6 +20,10 @@ namespace Fizz
         Font small;
         public string Corner = "TopLeft";
         public int MarginPx = 12, OffsetX, OffsetY;
+        /// <summary>"Live preview" under the stage (off when the card around it already has a title).</summary>
+        public bool ShowCaption = true;
+        // the stage stays dark on every theme: the overlay is made to sit over a game
+        static readonly Color StageA = Color.FromArgb(0x15, 0x15, 0x19), StageB = Color.FromArgb(0x1A, 0x1A, 0x1F);
 
         /// <param name="render">Draws the overlay at a DPI scale (caller-owned bitmap, we dispose it).</param>
         public OverlayPreviewCard(Func<float, Bitmap> render, float scale)
@@ -48,20 +52,20 @@ namespace Fizz
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
-            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - S(24));
-            // a stand-in game scene: dusk gradient with a horizon, so the overlay's backdrop and text read as in a game
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1 - (ShowCaption ? S(24) : 0));
+            // a neutral matte stage with a faint checkerboard: reads as "a screen" without a fake scene behind the overlay
             using (var path = Ui.Round(r, S(10)))
             {
-                using (var sky = new LinearGradientBrush(r, Color.FromArgb(46, 58, 92), Color.FromArgb(196, 120, 92), LinearGradientMode.Vertical))
-                    g.FillPath(sky, path);
+                Ui.Smooth(g);
+                using (var stage = new SolidBrush(StageA)) g.FillPath(stage, path);
                 var old = g.Clip;
                 g.SetClip(path, CombineMode.Intersect);
-                using (var ground = new SolidBrush(Color.FromArgb(34, 38, 44)))
-                    g.FillRectangle(ground, r.X, r.Y + r.Height * 0.68f, r.Width, r.Height);
-                using (var sun = new SolidBrush(Color.FromArgb(120, 255, 214, 160)))
-                    g.FillEllipse(sun, r.X + r.Width * 0.62f, r.Y + r.Height * 0.48f, r.Width * 0.18f, r.Width * 0.18f);
+                int cell = Math.Max(6, S(14));
+                using (var check = new SolidBrush(StageB))
+                    for (int yy = 0; yy * cell < r.Height + cell; yy++)
+                        for (int xx = (yy & 1); xx * cell < r.Width + cell; xx += 2)
+                            g.FillRectangle(check, r.X + xx * cell, r.Y + yy * cell, cell, cell);
                 if (dirty || shot == null)
                 {
                     try
@@ -87,7 +91,8 @@ namespace Fizz
                 g.Clip = old;
                 old.Dispose();
             }
-            using (var p = Ui.Round(r, S(10))) using (var pen = new Pen(Theme.Border)) g.DrawPath(pen, p);
+            Ui.Stroke(g, r, Theme.Border, S(10));
+            if (!ShowCaption) return;
             if (small == null) small = Theme.Ui(8.5f);
             TextRenderer.DrawText(g, "Live preview", small, new Rectangle(0, Height - S(20), Width, S(18)), Theme.Dim,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);

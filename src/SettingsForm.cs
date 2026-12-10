@@ -58,7 +58,7 @@ namespace Fizz
             DrawMode = DrawMode.OwnerDrawFixed;
             ItemHeight = itemHeight;
             BorderStyle = BorderStyle.None;
-            BackColor = Theme.Card;
+            BackColor = Theme.ControlBg;
             ForeColor = Theme.Text;
             IntegralHeight = false;
             AllowDrop = true;
@@ -75,10 +75,11 @@ namespace Fizz
         {
             if (e.Index < 0 || e.Index >= Items.Count) return;
             var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SetClip(e.Bounds, CombineMode.Intersect);
             bool sel = (e.State & DrawItemState.Selected) != 0;
-            using (var bg = new SolidBrush(Theme.Card)) g.FillRectangle(bg, e.Bounds);
-            if (sel) Ui.Fill(g, new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 1, e.Bounds.Width - 4, e.Bounds.Height - 2), Theme.Selected, 6);
+            using (var bg = new SolidBrush(BackColor)) g.FillRectangle(bg, e.Bounds);
+            Ui.Smooth(g);
+            if (sel) Ui.Fill(g, new RectangleF(e.Bounds.X + 1.5f, e.Bounds.Y + 1.5f, e.Bounds.Width - 3, e.Bounds.Height - 3), Theme.Selected, 6);
             object item = Items[e.Index];
             int x = e.Bounds.X + 8;
             if (Checkable)
@@ -87,19 +88,22 @@ namespace Fizz
                 var cr = CheckRect(e.Bounds);
                 bool on = IsChecked != null && IsChecked(item);
                 float rad = cr.Height / 2f;
-                Ui.Fill(g, cr, on ? Theme.Accent : Theme.Card, rad);
-                if (!on) Ui.Stroke(g, cr, Theme.Dim, rad, 1.2f);
+                Ui.Fill(g, cr, on ? Theme.Accent : Theme.ControlHover, rad);
+                if (!on) Ui.Stroke(g, new RectangleF(cr.X + 0.5f, cr.Y + 0.5f, cr.Width - 1, cr.Height - 1), Theme.Mix(Theme.Border, Theme.Dim, 0.5f), rad);
                 float knob = cr.Height - 4;
-                using (var b = new SolidBrush(on ? Color.White : Theme.Sub))
+                using (var b = new SolidBrush(on ? Theme.OnColor(Theme.Accent) : Theme.Sub))
                     g.FillEllipse(b, on ? cr.Right - knob - 2 : cr.X + 2, cr.Y + 2, knob, knob);
                 x = cr.Right + 10;
             }
             string text = TextOf != null ? TextOf(item) : item.ToString();
             string sub = SubTextOf != null ? SubTextOf(item) : null;
             var tr = new Rectangle(x, e.Bounds.Y, e.Bounds.Right - x - 6, e.Bounds.Height);
-            TextRenderer.DrawText(g, text, Font, tr, Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            if (!string.IsNullOrEmpty(sub))
-                TextRenderer.DrawText(g, sub, Font, tr, Theme.Sub, TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis);
+            // PreserveGraphicsClipping: text never paints past the row (no sliced rows over the list's rounded border)
+            const TextFormatFlags row = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping;
+            int subW = string.IsNullOrEmpty(sub) ? 0 : Math.Min(tr.Width / 2, TextRenderer.MeasureText(sub, Font).Width + 4);
+            TextRenderer.DrawText(g, text, Font, new Rectangle(tr.X, tr.Y, tr.Width - subW - (subW > 0 ? 8 : 0), tr.Height), Theme.Text, row | TextFormatFlags.Left);
+            if (subW > 0)
+                TextRenderer.DrawText(g, sub, Font, new Rectangle(tr.Right - subW, tr.Y, subW, tr.Height), Theme.Sub, row | TextFormatFlags.Right);
 
         }
 
@@ -154,6 +158,45 @@ namespace Fizz
             Items.Insert(to, it);
             SelectedIndex = to;
             var r = Reordered; if (r != null) r();
+        }
+    }
+
+    /// <summary>
+    /// The rounded container around a <see cref="DarkList"/>: even padding on every side (bottom included) and a list height
+    /// snapped to whole rows, so a row is never sliced by the container's edge. Re-lays itself out on every resize.
+    /// </summary>
+    internal sealed class ListHost : RoundHost
+    {
+        public readonly DarkList List;
+        readonly float k;
+
+        public ListHost(DarkList list, float scale)
+        {
+            List = list;
+            k = scale;
+            Radius = (int)Math.Round(10 * k);
+            BackColor = Theme.ControlBg;
+            list.BackColor = Theme.ControlBg;
+            list.Rail = new ScrollRail(list) { BackColor = Theme.ControlBg };
+            Controls.Add(list);
+            Controls.Add(list.Rail);
+        }
+
+        /// <summary>The list's height for <paramref name="avail"/> pixels: whole rows only (at least one).</summary>
+        public static int SnapRows(int avail, int itemHeight)
+        {
+            if (itemHeight <= 0) return Math.Max(0, avail);
+            return Math.Max(1, avail / itemHeight) * itemHeight;
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int pad = (int)Math.Round(6 * k), rail = (int)Math.Round(6 * k);
+            int h = SnapRows(Height - pad * 2, List.ItemHeight);
+            int top = (Height - h) / 2;
+            List.SetBounds(pad, top, Math.Max(1, Width - pad * 2 - rail - (int)Math.Round(4 * k)), h);
+            List.Rail.SetBounds(Width - pad - rail, top, rail, h);
         }
     }
 
@@ -349,7 +392,7 @@ namespace Fizz
 
         Button Btn(string text, int x, int y, int w)
         {
-            return new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.Card, Bounds = new Rectangle(x, y, w, S96(30)) };
+            return new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.ControlBg, Bounds = new Rectangle(x, y, w, S96(30)) };
         }
 
         static Label Lbl(Control parent, string text, int x, int y, Color? color = null, Font font = null)
@@ -387,8 +430,8 @@ namespace Fizz
 
         TextBox Txt(Control parent, int x, int y, int w)
         {
-            var host = new RoundHost { Bounds = new Rectangle(x, y - S96(2), w, S96(30)), BackColor = Theme.Card };
-            var t = new TextBox { BackColor = Theme.Card, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, Font = Font };
+            var host = new RoundHost { Bounds = new Rectangle(x, y - S96(2), w, S96(30)), BackColor = Theme.ControlBg };
+            var t = new TextBox { BackColor = Theme.ControlBg, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, Font = Font };
             t.SetBounds(S96(8), (host.Height - t.PreferredHeight) / 2 + 1, w - S96(16), t.PreferredHeight);
             host.Controls.Add(t);
             host.Click += (s, e) => t.Focus();
@@ -396,18 +439,12 @@ namespace Fizz
             return t;
         }
 
-        /// <summary>Rounded card holding a dark list plus its thin scrollbar.</summary>
+        /// <summary>Rounded matte container holding a dark list plus its thin scrollbar (rows never show cut in half).</summary>
         DarkList MakeList(Control parent, Rectangle bounds)
         {
-            var host = new RoundHost { Bounds = bounds, BackColor = Theme.Card, Radius = 10 };
-            var list = new DarkList(S96(30)) { Font = Font };
-            int pad = S96(6), rail = S96(6);
-            list.SetBounds(pad, pad, bounds.Width - pad * 2 - rail - S96(4), bounds.Height - pad * 2);
-            list.Rail = new ScrollRail(list) { Bounds = new Rectangle(bounds.Width - pad - rail, pad, rail, bounds.Height - pad * 2), BackColor = Theme.Card };
-            host.Controls.Add(list);
-            host.Controls.Add(list.Rail);
+            var host = new ListHost(new DarkList(S96(34)) { Font = Font }, k) { Bounds = bounds };
             parent.Controls.Add(host);
-            return list;
+            return host.List;
         }
 
         Panel Page(string name)
@@ -1342,7 +1379,7 @@ namespace Fizz
 
         void AddBtn(string text, int x, Action a)
         {
-            var b = new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.Card, Bounds = new Rectangle(x, S96(420), S96(128), S96(30)) };
+            var b = new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.ControlBg, Bounds = new Rectangle(x, S96(420), S96(128), S96(30)) };
             b.Click += (s, e) => { try { a(); Reload(); } catch (Exception ex) { Log.Error("Picker", ex); } };
             Controls.Add(b);
         }

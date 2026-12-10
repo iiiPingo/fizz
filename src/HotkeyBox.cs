@@ -273,11 +273,11 @@ namespace Fizz
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var bg = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(bg, ClientRectangle);
-            var r = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
+            Ui.ParentBg(g, this);
+            Ui.Smooth(g);
+            var r = Ui.Inset(Ui.StrokeRect(Width, Height), recording ? 0.5f : 0f);
             float rad = r.Height / 2f;
-            Ui.Fill(g, r, hover && !recording && Enabled ? Theme.Hover : Theme.Card, rad);
+            Ui.Fill(g, r, hover && !recording && Enabled ? Theme.ControlHover : Theme.ControlBg, rad);
             if (recording) Ui.Stroke(g, r, Theme.Accent, rad, 1.5f);
             else Ui.Stroke(g, r, Theme.Border, rad);
 

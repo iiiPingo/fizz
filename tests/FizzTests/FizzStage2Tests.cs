@@ -85,12 +85,14 @@ namespace Fizz.Tests
         static void Themes()
         {
             Theme.SetMode(ThemeMode.Oled);
-            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Card == Color.FromArgb(0x13, 0x13, 0x16) && Theme.Hover == Color.FromArgb(0x20, 0x20, 0x26)
-               && Theme.Border == Color.FromArgb(0x1F, 0x1F, 0x24) && Theme.Text == Color.FromArgb(0xF2, 0xF2, 0xF2), "OLED tokens");
+            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Card == Color.FromArgb(0x11, 0x11, 0x14) && Theme.CardHover == Color.FromArgb(0x19, 0x19, 0x1E)
+               && Theme.ControlBg == Color.FromArgb(0x18, 0x18, 0x1D) && Theme.ControlHover == Color.FromArgb(0x23, 0x23, 0x2A)
+               && Theme.Border == Color.FromArgb(0x23, 0x23, 0x2A) && Theme.Text == Color.FromArgb(0xF2, 0xF2, 0xF2)
+               && Theme.Sub == Color.FromArgb(0x9A, 0x9A, 0xA4) && Theme.Dim == Color.FromArgb(0x68, 0x68, 0x72), "OLED matte tokens");
             Theme.SetMode(ThemeMode.Light);
             Ok(Theme.Hover == Color.FromArgb(0xEF, 0xEA, 0xE0) && !Theme.Hairline.IsEmpty, "Light hover + hairline");
             Theme.SetMode(ThemeMode.Dark);
-            Ok(Theme.Hairline.IsEmpty && Theme.TopRim.IsEmpty, "Dark: no hairline or rim");
+            Ok(!Theme.Hairline.IsEmpty && Theme.TopRim.IsEmpty, "Dark: a subtle hairline, no rim");
 
             Ok(Theme.Swatches.Length == 11 && Theme.Swatches[0] == Color.FromArgb(0xFF, 0x5C, 0x9E), "11 family accents, Fizz Pink first");
             var before = Theme.Accent;

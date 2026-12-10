@@ -79,7 +79,7 @@ namespace Fizz
             Text = "Pick an app";
 
             searchHost = new Rectangle(S(10), S(10), ClientSize.Width - S(20), S(34));
-            search = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Card, ForeColor = Theme.Text, Font = Font };
+            search = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.ControlBg, ForeColor = Theme.Text, Font = Font };
             search.SetBounds(searchHost.X + S(10), searchHost.Y + (searchHost.Height - search.PreferredHeight) / 2 + 1, searchHost.Width - S(20), search.PreferredHeight);
             search.TextChanged += (s, e) => Reload();
             Controls.Add(search);
@@ -213,7 +213,7 @@ namespace Fizz
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
-            Ui.Fill(g, searchHost, Theme.Card, S(8));
+            Ui.Fill(g, searchHost, Theme.ControlBg, S(8));
             Ui.Stroke(g, searchHost, search.Focused ? Theme.Accent : Theme.Border, S(8));
             if (search.TextLength == 0)
             {
@@ -237,7 +237,7 @@ namespace Fizz
                 if (y > listArea.Bottom) break;
                 var r = new Rectangle(listArea.X, y, listArea.Width - S(6), RowH);
                 if (i == hover || i == highlight)
-                    Ui.Fill(g, new RectangleF(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), i == hover ? Theme.Hover : Theme.Selected, S(6));
+                    Ui.Fill(g, new RectangleF(r.X + 2, r.Y + 2, r.Width - 4, r.Height - 4), i == hover ? Theme.ControlHover : Theme.Selected, S(6));
                 var a = rows[i];
                 TextRenderer.DrawText(g, a.Title, Font, new Rectangle(r.X + S(12), r.Y + S(4), r.Width - S(20), S(20)), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);

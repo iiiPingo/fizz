@@ -74,7 +74,7 @@ namespace Fizz
 
         RoundButton Btn(string text)
         {
-            var b = new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.Card, Font = FBody, Height = S(30) };
+            var b = new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.ControlBg, Font = FBody, Height = S(30) };
             Controls.Add(b);
             return b;
         }
@@ -365,7 +365,7 @@ namespace Fizz
             {
                 var c = new RectangleF(area.X + i * (w + gap), area.Y, w, area.Height);
                 float rad = Math.Min(10f, c.Height * 0.18f);
-                Ui.Fill(g, c, Theme.Card, rad);
+                Surface.Card(g, c, rad, Theme.Card);
                 Ui.Stroke(g, c, Theme.Border, rad);
                 float pad = c.Height * 0.16f;
                 Text(g, names[i], label, Theme.Sub, new RectangleF(c.X + pad, c.Y + pad * 0.9f, c.Width - pad * 2, label.GetHeight(g) + 2));
@@ -722,7 +722,7 @@ namespace Fizz
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             var all = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
             using (var b = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(b, ClientRectangle);
-            Ui.Fill(g, all, Theme.Card, S(10));
+            Surface.Card(g, all, S(10), Theme.Card);
             Ui.Stroke(g, all, Theme.Border, S(10));
             if (items.Count == 0)
             {
@@ -979,7 +979,7 @@ namespace Fizz
             Draw.Text(g, "FPS & Temps", view.FSemi, Theme.Text, ct);
             Legend(g, ct);
             var cr = Sh(chartR);
-            Ui.Fill(g, cr, Theme.Card, S(10));
+            Surface.Card(g, cr, S(10), Theme.Card);
             Ui.Stroke(g, cr, Theme.Border, S(10));
             var inner = new RectangleF(cr.X + S(6), cr.Y + S(8), cr.Width - S(12), cr.Height - S(14));
             var s = Series(Math.Max(1, (int)inner.Width - S(68)));
@@ -996,7 +996,7 @@ namespace Fizz
                 PaintGrid(g, Sh(gridR));
                 Draw.Text(g, "Frametime spikes", view.FSemi, Theme.Text, Sh(spikesTitleR));
                 var sr = Sh(spikesR);
-                Ui.Fill(g, sr, Theme.Card, S(10));
+                Surface.Card(g, sr, S(10), Theme.Card);
                 Ui.Stroke(g, sr, Theme.Border, S(10));
                 Draw.SpikesChart(g, new RectangleF(sr.X + S(6), sr.Y + S(6), sr.Width - S(12), sr.Height - S(12)), Spikes(sr.Width - S(52)), view.FSmall, k);
                 PaintNotes(g, Sh(notesR));
@@ -1093,7 +1093,7 @@ namespace Fizz
             {
                 int col = i % 3, row = i / 3;
                 var c = new RectangleF(r.X + col * (cw + gap), r.Y + row * (ch + gap), cw, ch);
-                Ui.Fill(g, c, Theme.Card, S(8));
+                Surface.Card(g, c, S(8), Theme.Card);
                 Ui.Stroke(g, c, Theme.Border, S(8));
                 Draw.Text(g, names[i], view.FSmall, Theme.Sub, new RectangleF(c.X + S(10), c.Y + S(5), c.Width - S(16), S(17)));
                 Draw.Text(g, vals[i], view.FSemi, Theme.Text, new RectangleF(c.X + S(10), c.Y + S(21), c.Width - S(16), S(20)));
