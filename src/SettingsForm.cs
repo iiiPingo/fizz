@@ -183,7 +183,7 @@ namespace Fizz
         DarkCombo layoutBox;
         Slider fontBar, opacityBar;
         Label fontVal, opacityVal, lookFor;
-        CheckBox bgCheck, frostedCheck;
+        CheckBox bgCheck, frostedCheck, graphCheck, tempWarnCheck;
         SwatchRow accentRow;
         OverlayPreviewCard preview;
         Label offsetHint;
@@ -194,7 +194,10 @@ namespace Fizz
         DarkList gameList;
         TextBox gameInput, notGameInput;
         DarkList notGameList;
-        DarkCombo gamePresetBox;
+        DarkCombo gamePresetBox, gameLayoutBox;
+        Segmented appListPick;
+        Label appListHint;
+        bool editIgnore; // bottom list on the Games page: false = Not games, true = Ignore list
         CheckBox gameHide;
         Button removeGameBtn;
         // advanced
@@ -738,6 +741,10 @@ namespace Fizz
             resetOffset = new LinkLabel { Text = "Snap back to the corner", AutoSize = true, Location = new Point(xr, S96(372)), LinkColor = Theme.AccentText, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, BackColor = Color.Transparent };
             resetOffset.Click += (s, e) => { S.OffsetX = S.OffsetY = 0; Changed(); RefreshPlacement(); };
             p.Controls.Add(resetOffset);
+            graphCheck = Chk(p, "Frametime graph", xr, S96(404), (s, e) => { S.FrametimeGraph = graphCheck.Checked; Changed(); });
+            tempWarnCheck = Chk(p, "Temperature warnings", xr, S96(432), (s, e) => { S.TempWarnings = tempWarnCheck.Checked; Changed(); });
+            var tempHint = Lbl(p, "CPU turns amber at 85°C, red at 95°C. GPU at 80°C and 90°C.", xr, S96(460), Theme.Dim);
+            tempHint.AutoSize = false; tempHint.Size = new Size(wr, S96(36));
 
             y += S96(44);
             Lbl(p, "These apply to all presets:", x, y, Theme.Dim);
@@ -792,6 +799,7 @@ namespace Fizz
                 if (g.Hide) tags.Add("hidden");
                 if (g.Summary) tags.Add("summary");
                 if (!string.IsNullOrEmpty(g.Preset)) tags.Add(g.Preset);
+                if (!string.IsNullOrEmpty(g.Layout)) tags.Add(g.Layout.ToLowerInvariant());
                 return string.Join(" · ", tags);
             };
             gameList.SelectedIndexChanged += (s, e) => LoadGameDetails();
@@ -800,8 +808,17 @@ namespace Fizz
             int x = S96(372);
             gameHide = Chk(p, "Hide overlay in this game", x, S96(80), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Hide = gameHide.Checked; Changed(); gameList.Invalidate(); } });
             gameSummary = Chk(p, "Performance summary when it closes", x, S96(112), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Summary = gameSummary.Checked; Changed(); gameList.Invalidate(); } });
-            Lbl(p, "Preset in this game", x, S96(150));
-            gamePresetBox = Combo(p, x, S96(172), S96(200), (s, e) =>
+            Lbl(p, "Preset", x, S96(150));
+            Lbl(p, "Layout", x + S96(140), S96(150));
+            gameLayoutBox = Combo(p, x + S96(140), S96(172), S96(120), (s, e) =>
+            {
+                var g = gameList.SelectedItem as GameRule;
+                if (g == null) return;
+                g.Layout = new[] { GameLayouts.Preset, GameLayouts.Compact, GameLayouts.Full }[Math.Max(0, gameLayoutBox.SelectedIndex)];
+                Changed(); gameList.Invalidate();
+            });
+            gameLayoutBox.Items.AddRange(new object[] { "Like preset", "Compact", "Full" });
+            gamePresetBox = Combo(p, x, S96(172), S96(130), (s, e) =>
             {
                 var g = gameList.SelectedItem as GameRule;
                 if (g == null) return;
@@ -823,18 +840,22 @@ namespace Fizz
             add.Click += (s, e) => AddGame(gameInput.Text);
             p.Controls.Add(add);
 
-            Lbl(p, "Never treat these as games (browsers, launchers and chat apps are here already):", S96(24), S96(334), Theme.Dim);
-            notGameList = MakeList(p, new Rectangle(S96(24), S96(358), S96(330), S96(142)));
+            // bottom: two app lists share one editor
+            appListPick = new Segmented("Not games", "Ignore") { Bounds = new Rectangle(S96(24), S96(324), S96(220), S96(30)), Font = Font };
+            appListPick.Picked += i => { editIgnore = i == 1; LoadGames(); };
+            p.Controls.Add(appListPick);
+            appListHint = Lbl(p, "", S96(24), S96(360), Theme.Dim);
+            notGameList = MakeList(p, new Rectangle(S96(24), S96(384), S96(330), S96(118)));
             notGameList.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveNotGame(); };
-            var pickNot = Btn("Add running app…", x, S96(358), S96(150));
-            pickNot.Click += (s, e) => RunningAppPicker.ShowFor(pickNot, S.NotGames, AddNotGame);
+            var pickNot = Btn("Add running app…", x, S96(384), S96(150));
+            pickNot.Click += (s, e) => RunningAppPicker.ShowFor(pickNot, AppList, AddNotGame);
             p.Controls.Add(pickNot);
-            notGameInput = Txt(p, x, S96(402), S96(150));
+            notGameInput = Txt(p, x, S96(428), S96(150));
             notGameInput.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { AddNotGame(notGameInput.Text); e.SuppressKeyPress = true; } };
-            var addNot = Btn("Add", x + S96(158), S96(400), S96(64));
+            var addNot = Btn("Add", x + S96(158), S96(426), S96(64));
             addNot.Click += (s, e) => AddNotGame(notGameInput.Text);
             p.Controls.Add(addNot);
-            var removeNot = Btn("Remove", x, S96(444), S96(96));
+            var removeNot = Btn("Remove", x, S96(470), S96(96));
             removeNot.Click += (s, e) => RemoveNotGame();
             p.Controls.Add(removeNot);
         }
@@ -873,13 +894,17 @@ namespace Fizz
             if (gameList.Items.Count > 0) gameList.SelectedIndex = Math.Min(i, gameList.Items.Count - 1);
         }
 
+        /// <summary>The list the bottom editor works on: Not games, or the Ignore list.</summary>
+        List<string> AppList { get { return editIgnore ? S.IgnoreApps : S.NotGames; } }
+
         void AddNotGame(string exe)
         {
             exe = CleanExe(exe);
             if (exe.Length == 0) return;
-            if (!S.IsNotGame(exe)) app.MarkNotGame(exe); // also ends its session if Fizz thought it was a game
+            if (editIgnore) { if (!S.IsIgnored(exe)) { S.IgnoreApps.Add(exe); Changed(); } }
+            else if (!S.IsNotGame(exe)) app.MarkNotGame(exe); // also ends its session if Fizz thought it was a game
             LoadGames();
-            notGameList.SelectedItem = S.NotGames.FirstOrDefault(n => string.Equals(n, exe, StringComparison.OrdinalIgnoreCase));
+            notGameList.SelectedItem = AppList.FirstOrDefault(n => string.Equals(n, exe, StringComparison.OrdinalIgnoreCase));
             notGameInput.Text = "";
         }
 
@@ -888,7 +913,7 @@ namespace Fizz
             var exe = notGameList.SelectedItem as string;
             if (exe == null) return;
             int i = notGameList.SelectedIndex;
-            S.NotGames.RemoveAll(n => string.Equals(n, exe, StringComparison.OrdinalIgnoreCase));
+            AppList.RemoveAll(n => string.Equals(n, exe, StringComparison.OrdinalIgnoreCase));
             Changed();
             LoadGames();
             if (notGameList.Items.Count > 0) notGameList.SelectedIndex = Math.Min(i, notGameList.Items.Count - 1);
@@ -911,7 +936,10 @@ namespace Fizz
 
                 var nsel = notGameList.SelectedItem;
                 notGameList.Items.Clear();
-                foreach (var n in S.NotGames.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) notGameList.Items.Add(n);
+                foreach (var n in AppList.OrderBy(n => n, StringComparer.OrdinalIgnoreCase)) notGameList.Items.Add(n);
+                appListHint.Text = editIgnore
+                    ? "Never show the overlay while these are in front, even over a game behind them."
+                    : "Never treat these as games (browsers, launchers and chat apps are here already).";
                 if (nsel != null && notGameList.Items.Contains(nsel)) notGameList.SelectedItem = nsel;
             }
             finally { loading = false; }
@@ -925,12 +953,14 @@ namespace Fizz
             loading = true;
             try
             {
-                gameHide.Enabled = gamePresetBox.Enabled = gameSummary.Enabled = removeGameBtn.Enabled = g != null;
+                gameHide.Enabled = gamePresetBox.Enabled = gameLayoutBox.Enabled = gameSummary.Enabled = removeGameBtn.Enabled = g != null;
                 if (g == null || gamePresetBox.Items.Count == 0) return;
                 gameHide.Checked = g.Hide;
                 gameSummary.Checked = g.Summary;
                 int idx = string.IsNullOrEmpty(g.Preset) ? 0 : gamePresetBox.Items.IndexOf(g.Preset);
                 gamePresetBox.SelectedIndex = idx < 0 ? 0 : idx;
+                string lay = GameLayouts.Normalize(g.Layout);
+                gameLayoutBox.SelectedIndex = lay == GameLayouts.Compact ? 1 : lay == GameLayouts.Full ? 2 : 0;
             }
             finally { loading = was; }
         }
@@ -1129,6 +1159,8 @@ namespace Fizz
                 csvCheck.Checked = S.CsvLog;
                 smoothUi.Checked = S.SmoothUi;
                 frostedCheck.Checked = S.Frosted;
+                graphCheck.Checked = S.FrametimeGraph;
+                tempWarnCheck.Checked = S.TempWarnings;
             }
             finally { loading = false; }
             LoadPresetIntoUi();

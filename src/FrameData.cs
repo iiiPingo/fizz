@@ -237,7 +237,7 @@ namespace Fizz
 
     internal struct FrameResult
     {
-        public float Fps, Low1, FrameTime;
+        public float Fps, Low1, Low01, FrameTime;
         public byte Mode;
         public int Frames1s;
     }
@@ -259,6 +259,10 @@ namespace Fizz
         readonly ulong[] swIds = new ulong[8];
         readonly int[] swCounts = new int[8];
         int targetPid;
+
+        // 2.0: the last few seconds of frametimes for the optional overlay graph (fixed size, no allocations)
+        public const int GraphFrames = 240;
+        readonly FrametimeRing recent = new FrametimeRing(GraphFrames);
         public readonly long Freq = System.Diagnostics.Stopwatch.Frequency;
 
         // Which processes are presenting (for "is this foreground window a game?").
@@ -297,6 +301,7 @@ namespace Fizz
                 if (pid == targetPid) return;
                 targetPid = pid;
                 head = count = 0;
+                recent.Clear();
             }
         }
 
@@ -309,6 +314,7 @@ namespace Fizz
                 ft[head] = r.FrameMs; at[head] = now; sw[head] = r.Swap; md[head] = r.Mode;
                 head = (head + 1) % Cap;
                 if (count < Cap) count++;
+                recent.Add(r.FrameMs);
                 Session.AddFrame(r.FrameMs);
             }
         }
@@ -373,9 +379,15 @@ namespace Fizz
             }
         }
 
+        /// <summary>Copies the target's most recent frametimes (oldest first) for the overlay graph. Returns how many.</summary>
+        public int CopyRecent(float[] dst)
+        {
+            lock (gate) return recent.CopyTo(dst);
+        }
+
         public FrameResult Compute(long now)
         {
-            var res = new FrameResult { Fps = float.NaN, Low1 = float.NaN, FrameTime = float.NaN };
+            var res = new FrameResult { Fps = float.NaN, Low1 = float.NaN, Low01 = float.NaN, FrameTime = float.NaN };
             lock (gate)
             {
                 if (count == 0) return res;
@@ -432,6 +444,12 @@ namespace Fizz
                     for (int i = m - worst; i < m; i++) sumWorst += scratch[i];
                     if (sumWorst > 0) res.Low1 = (float)(1000.0 * worst / sumWorst);
                     if (!float.IsNaN(res.Fps) && res.Low1 > res.Fps) res.Low1 = res.Fps;
+                    // 0.1% low: same idea with the slowest 0.1% (scratch is already sorted)
+                    int worst01 = Math.Max(1, m / 1000);
+                    double sum01 = 0;
+                    for (int i = m - worst01; i < m; i++) sum01 += scratch[i];
+                    if (sum01 > 0) res.Low01 = (float)(1000.0 * worst01 / sum01);
+                    if (!float.IsNaN(res.Low1) && res.Low01 > res.Low1) res.Low01 = res.Low1;
                 }
             }
             return res;

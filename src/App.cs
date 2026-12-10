@@ -497,7 +497,7 @@ namespace Fizz
 
             bool pmLive = PresentMon.Running;
             bool pmOff = PresentMon.Unavailable; // no admin / missing exe: can't confirm frames, so trust the window shape
-            bool appWindow = fg.Pid > 4 && !fg.IsShell && !fg.IsOwn && !fg.IsMinimized && !Settings.IsNotGame(fg.Exe);
+            bool appWindow = fg.Pid > 4 && !fg.IsShell && !fg.IsOwn && !fg.IsMinimized && !Settings.IsNotGame(fg.Exe) && !Settings.IsIgnored(fg.Exe);
             var fgRule = Settings.FindGame(fg.Exe);
             bool fullCandidate = appWindow && fg.CoversMonitor;
             bool winCandidate = appWindow && !fg.CoversMonitor && fg.ClientRect.Width >= 640 && fg.ClientRect.Height >= 360;
@@ -554,7 +554,8 @@ namespace Fizz
             currentRule = gameShown ? Settings.FindGame(gameExe) : (Settings.AlwaysShow ? fgRule : null);
             bool hiddenByRule = currentRule != null && currentRule.Hide;
             bool excludedInFront = !gameShown && Settings.IsNotGame(fg.Exe);
-            bool show = !userHidden && !placing && (preview || (!hiddenByRule && !exclusive && !excludedInFront && (Settings.AlwaysShow || gameShown)));
+            bool ignoredInFront = !fg.IsOwn && Settings.IsIgnored(fg.Exe); // Ignore list: hide even over the game behind it
+            bool show = !userHidden && !placing && (preview || (!hiddenByRule && !exclusive && !excludedInFront && !ignoredInFront && (Settings.AlwaysShow || gameShown)));
             Preset preset = EffectivePreset(preview ? null : currentRule);
 
             // FPS target: the current game, or (always-on mode) whatever is in front and drawing frames
@@ -612,7 +613,8 @@ namespace Fizz
             {
                 lastTooltipUtc = DateTime.UtcNow;
                 string t = "Fizz · " + (userHidden ? "hidden (Ctrl+Alt+F)" : show ? "showing" + (gamePid != 0 ? " · " + GameLabel(gameExe) : "")
-                    : exclusive ? "can't draw over exclusive fullscreen" : hiddenByRule ? "hidden in this game" : "waiting for a game");
+                    : exclusive ? "can't draw over exclusive fullscreen" : hiddenByRule ? "hidden in this game"
+                    : ignoredInFront ? "hidden (ignored app in front)" : "waiting for a game");
                 tray.Text = t.Length > 63 ? t.Substring(0, 63) : t;
             }
             if ((DateTime.UtcNow - lastStatusUtc).TotalSeconds >= 60) { lastStatusUtc = DateTime.UtcNow; WriteStatus(); }
@@ -718,16 +720,18 @@ namespace Fizz
             return n;
         }
 
-        void BuildContent(Preset p, long now) { BuildContent(content, p, ui, now, true); }
+        void BuildContent(Preset p, long now) { BuildContent(content, p, ui, now, true, currentRule); }
 
         /// <summary>
         /// Turns a preset + values into what the overlay draws. <paramref name="cached"/> = the live overlay (allocation-free
         /// string caches); false = a one-off (Settings preview, Move overlay).
         /// </summary>
-        void BuildContent(OverlayContent target, Preset p, Snapshot snap, long now, bool cached)
+        void BuildContent(OverlayContent target, Preset p, Snapshot snap, long now, bool cached, GameRule rule)
         {
+            string layout = rule != null ? GameLayouts.Normalize(rule.Layout) : GameLayouts.Preset;
+            bool tempWarn = Settings.TempWarnings;
             target.GroupCount = 0;
-            target.Vertical = p.Vertical;
+            target.Vertical = GameLayouts.Vertical(layout, p.Vertical);
             target.Background = p.Background;
             target.FontPt = p.FontSize;
             target.Opacity = p.Opacity;
@@ -751,7 +755,7 @@ namespace Fizz
             {
                 if (!it.On) continue;
                 Stat id;
-                if (!Stats.TryParse(it.Id, out id)) continue;
+                if (!Stats.TryParse(it.Id, out id) || !GameLayouts.Shows(id, layout)) continue;
                 var def = Stats.Get(id);
                 string label = it.Label ? def.Label : "";
                 if (cur == null || label.Length == 0 || !string.Equals(label, curLabel))
@@ -771,13 +775,41 @@ namespace Fizz
                 else text = Stats.Format(id, snap, it.Unit);
                 cur.Texts.Add(text);
                 cur.Templates.Add(templates[k, it.Unit ? 1 : 0]);
-                cur.Tones.Add(Stats.ToneFor(id, snap, Settings.Threshold(id)));
+                cur.Tones.Add(Stats.ToneFor(id, snap, Settings.Threshold(id), tempWarn));
             }
             if (target.GroupCount == 0)
             {
                 var g = target.NextGroup();
                 g.Label = "FIZZ"; g.Texts.Add("no stats on"); g.Templates.Add(""); g.Tones.Add(Tone.Dim);
             }
+
+            // optional live frametime graph (off by default)
+            if (!Settings.FrametimeGraph) target.GraphCount = 0;
+            else if (cached)
+            {
+                target.GraphCount = Frames.CopyRecent(target.Graph);
+                target.GraphStamp++;
+            }
+            else
+            {
+                int n = Frames.CopyRecent(target.Graph);
+                if (n < 2) n = DemoGraph(target.Graph, snap.FrameTime);
+                target.GraphCount = n;
+                target.GraphStamp++;
+            }
+        }
+
+        /// <summary>A calm example line with a couple of small hitches, for the Settings preview when nothing is running.</summary>
+        static int DemoGraph(float[] dst, float ft)
+        {
+            if (float.IsNaN(ft) || ft <= 0) ft = 6.9f;
+            int n = dst.Length;
+            for (int i = 0; i < n; i++)
+            {
+                float wobble = (float)Math.Sin(i * 0.37) * 0.35f + (float)Math.Sin(i * 1.3) * 0.2f;
+                dst[i] = ft + wobble + (i % 97 == 60 ? ft * 1.6f : 0) + (i % 151 == 120 ? ft * 0.9f : 0);
+            }
+            return n;
         }
 
         // ================= live preview + Move overlay =================
@@ -792,7 +824,7 @@ namespace Fizz
         {
             return new Snapshot
             {
-                Fps = 144, Low1 = 118, FrameTime = 6.9f, PresentMode = PresentModes.IndependentFlip,
+                Fps = 144, Low1 = 118, Low01 = 97, FrameTime = 6.9f, PresentMode = PresentModes.IndependentFlip,
                 GpuTemp = 64, GpuLoad = 87, GpuClock = 2610, GpuPower = 212, VramUsedMb = 6.2f * 1024, VramTotalMb = 12 * 1024,
                 CpuTemp = 71, CpuLoad = 38, CoreMax = 74, CpuClockMhz = 5100, CpuPower = 88, RamUsedMb = 14.3f * 1024, RamTotalMb = 32 * 1024,
                 Disk = 3, NetDownBps = 220 * 1024, NetUpBps = 40 * 1024, Game = "Preview"
@@ -806,7 +838,7 @@ namespace Fizz
             var snap = new Snapshot();
             lock (snapGate) snap.CopyFrom(sampled);
             if (float.IsNaN(snap.Fps) && float.IsNaN(snap.GpuTemp) && float.IsNaN(snap.CpuTemp)) snap = DemoSnapshot();
-            BuildContent(previewContent, preset ?? Settings.Active, snap, Stopwatch.GetTimestamp(), false);
+            BuildContent(previewContent, preset ?? Settings.Active, snap, Stopwatch.GetTimestamp(), false, null);
             return previewRenderer.RenderPreview(previewContent, scale);
         }
 
@@ -948,7 +980,7 @@ namespace Fizz
                         Sensors.Sample(work, need);
                         if ((need & Need.Cpu) != 0 && PawnIo && Elevated) CpuTempMissing = float.IsNaN(work.CpuTemp);
                         var fr = Frames.Compute(Stopwatch.GetTimestamp());
-                        work.Fps = fr.Fps; work.Low1 = fr.Low1; work.FrameTime = fr.FrameTime; work.PresentMode = fr.Mode;
+                        work.Fps = fr.Fps; work.Low1 = fr.Low1; work.Low01 = fr.Low01; work.FrameTime = fr.FrameTime; work.PresentMode = fr.Mode;
                         if (sessionActiveFlag) Frames.AddSessionTemps(work.GpuTemp, work.CpuTemp);
                         lock (snapGate) sampled.CopyFrom(work);
                         Interlocked.Exchange(ref lastSampleTicks, Stopwatch.GetTimestamp());

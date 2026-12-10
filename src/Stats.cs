@@ -7,7 +7,8 @@ namespace Fizz
     internal enum Stat
     {
         Fps, Low1, FrameTime, GpuTemp, GpuLoad, GpuClock, GpuPower, Vram,
-        CpuTemp, CpuLoad, CoreMax, CpuClock, CpuPower, Ram, Disk, Net, Clock, Game, PresentMode
+        CpuTemp, CpuLoad, CoreMax, CpuClock, CpuPower, Ram, Disk, Net, Clock, Game, PresentMode,
+        Low01 // 2.0: appended so saved settings and indexes from 1.3.0 keep working
     }
 
     /// <summary>Present modes as reported by PresentMon's PresentMode column.</summary>
@@ -29,7 +30,7 @@ namespace Fizz
     /// <summary>Latest values. NaN = unavailable (shown as "--").</summary>
     internal sealed class Snapshot
     {
-        public float Fps = float.NaN, Low1 = float.NaN, FrameTime = float.NaN;
+        public float Fps = float.NaN, Low1 = float.NaN, Low01 = float.NaN, FrameTime = float.NaN;
         public byte PresentMode;
         public float GpuTemp = float.NaN, GpuLoad = float.NaN, GpuClock = float.NaN, GpuPower = float.NaN;
         public float VramUsedMb = float.NaN, VramTotalMb = float.NaN;
@@ -40,7 +41,7 @@ namespace Fizz
 
         public void CopyFrom(Snapshot o)
         {
-            Fps = o.Fps; Low1 = o.Low1; FrameTime = o.FrameTime; PresentMode = o.PresentMode;
+            Fps = o.Fps; Low1 = o.Low1; Low01 = o.Low01; FrameTime = o.FrameTime; PresentMode = o.PresentMode;
             GpuTemp = o.GpuTemp; GpuLoad = o.GpuLoad; GpuClock = o.GpuClock; GpuPower = o.GpuPower;
             VramUsedMb = o.VramUsedMb; VramTotalMb = o.VramTotalMb;
             CpuTemp = o.CpuTemp; CpuLoad = o.CpuLoad; CoreMax = o.CoreMax; CpuClockMhz = o.CpuClockMhz; CpuPower = o.CpuPower;
@@ -83,7 +84,25 @@ namespace Fizz
             D(Stat.Clock, "clock", "Time", "", "00:00", false, false, false, false, true, 0, 0, ""),
             D(Stat.Game, "game", "Game name", "", "", false, false, false, false, true, 0, 0, ""),
             D(Stat.PresentMode, "presentmode", "Present mode (latency check)", "MODE", "Composed", false, false, false, true, true, 0, 0, ""),
+            D(Stat.Low01, "low01", "0.1% low FPS", "0.1% LOW", "000", true, true, false, true, false, 45, 20, "FPS below"),
         };
+
+        /// <summary>The order metrics are listed in for new presets and "Reset order" (0.1% low sits under 1% low).</summary>
+        public static readonly Stat[] DisplayOrder = BuildDisplayOrder();
+
+        static Stat[] BuildDisplayOrder()
+        {
+            var l = new System.Collections.Generic.List<Stat>();
+            foreach (var d in All)
+            {
+                if (d.Id == Stat.Low01) continue;
+                l.Add(d.Id);
+                if (d.Id == Stat.Low1) l.Add(Stat.Low01);
+            }
+            return l.ToArray();
+        }
+
+        public static int DisplayRank(Stat id) { return Array.IndexOf(DisplayOrder, id); }
 
         static StatDef D(Stat id, string key, string name, string label, string template, bool thr, bool lowerWorse,
             bool isTemp, bool colorsOn, bool unit, float amber, float red, string hint)
@@ -115,6 +134,7 @@ namespace Fizz
             {
                 case Stat.Fps: return Q(s.Fps, 1) * 2 + u;
                 case Stat.Low1: return Q(s.Low1, 1) * 2 + u;
+                case Stat.Low01: return Q(s.Low01, 1) * 2 + u;
                 case Stat.FrameTime: return Q(s.FrameTime, 10) * 2 + u;
                 case Stat.GpuTemp: return Q(s.GpuTemp, 1) * 2 + u;
                 case Stat.GpuLoad: return Q(s.GpuLoad, 1) * 2 + u;
@@ -163,8 +183,9 @@ namespace Fizz
             {
                 case Stat.Fps:
                 case Stat.Low1:
+                case Stat.Low01:
                     {
-                        float v = id == Stat.Fps ? s.Fps : s.Low1;
+                        float v = id == Stat.Fps ? s.Fps : id == Stat.Low1 ? s.Low1 : s.Low01;
                         if (float.IsNaN(v)) return Dash;
                         return Int(v) + (unit ? " fps" : "");
                     }
@@ -245,6 +266,7 @@ namespace Fizz
             {
                 case Stat.Fps: return s.Fps;
                 case Stat.Low1: return s.Low1;
+                case Stat.Low01: return s.Low01;
                 case Stat.FrameTime: return s.FrameTime;
                 case Stat.GpuTemp: return s.GpuTemp;
                 case Stat.GpuLoad: return s.GpuLoad;
@@ -288,6 +310,30 @@ namespace Fizz
             if (v >= t.Red) return Tone.Bad;
             if (v >= t.Amber) return Tone.Warn;
             return def.IsTemp ? Tone.Good : Tone.Normal;
+        }
+
+        // ---------- 2.0: temperature warnings (optional, off by default) ----------
+
+        public const float CpuWarm = 85, CpuHot = 95, GpuWarm = 80, GpuHot = 90;
+
+        /// <summary>
+        /// Fixed safety colors for CPU/GPU temps when "Temperature warnings" is on: CPU amber at 85, red at 95;
+        /// GPU amber at 80, red at 90. Returns false for any other stat or a missing reading.
+        /// </summary>
+        public static bool TempWarning(Stat id, float v, out Tone tone)
+        {
+            tone = Tone.Normal;
+            if (float.IsNaN(v) || (id != Stat.CpuTemp && id != Stat.GpuTemp)) return false;
+            float warm = id == Stat.CpuTemp ? CpuWarm : GpuWarm, hot = id == Stat.CpuTemp ? CpuHot : GpuHot;
+            tone = v >= hot ? Tone.Bad : v >= warm ? Tone.Warn : Tone.Good;
+            return true;
+        }
+
+        public static Tone ToneFor(Stat id, Snapshot s, ThresholdSetting t, bool tempWarnings)
+        {
+            Tone w;
+            if (tempWarnings && TempWarning(id, ThresholdValue(id, s), out w)) return w;
+            return ToneFor(id, s, t);
         }
     }
 }

@@ -55,6 +55,40 @@ namespace Fizz
         [DataMember(Order = 2)] public bool Hide;         // never show the overlay in this game
         [DataMember(Order = 3)] public string Preset = ""; // "" = use the active preset
         [DataMember(Order = 4)] public bool Summary;      // show the performance summary when this game closes
+        [DataMember(Name = "Layout", Order = 5)] public string Layout = ""; // 2.0: "" = follow the preset | Compact | Full
+
+        [OnDeserializing]
+        void OnDeserializing(StreamingContext c) { Layout = ""; }
+    }
+
+    /// <summary>2.0 per-game overlay layout: Compact = one small row of frame stats, Full = the whole preset stacked.</summary>
+    internal static class GameLayouts
+    {
+        public const string Preset = "", Compact = "Compact", Full = "Full";
+
+        public static string Normalize(string v)
+        {
+            if (string.Equals(v, Compact, StringComparison.OrdinalIgnoreCase)) return Compact;
+            if (string.Equals(v, Full, StringComparison.OrdinalIgnoreCase)) return Full;
+            return Preset;
+        }
+
+        public static bool IsCompact(GameRule r) { return r != null && Normalize(r.Layout) == Compact; }
+        public static bool IsFull(GameRule r) { return r != null && Normalize(r.Layout) == Full; }
+
+        /// <summary>Compact keeps only frame stats (FPS, lows, frametime). Everything else shows as the preset says.</summary>
+        public static bool Shows(Stat id, string layout)
+        {
+            if (Normalize(layout) != Compact) return true;
+            return id == Stat.Fps || id == Stat.Low1 || id == Stat.Low01 || id == Stat.FrameTime;
+        }
+
+        /// <summary>Compact is always one row, Full always stacked, otherwise the preset decides.</summary>
+        public static bool Vertical(string layout, bool presetVertical)
+        {
+            string l = Normalize(layout);
+            return l == Compact ? false : l == Full ? true : presetVertical;
+        }
     }
 
     [DataContract]
@@ -69,7 +103,7 @@ namespace Fizz
     /// <summary>Metric order helpers (the order lives in each preset's Items list in settings.json).</summary>
     internal static class MetricOrder
     {
-        /// <summary>Back to the 1.3.0 default order (the order of <see cref="Stats.All"/>), keeping what's on or off.</summary>
+        /// <summary>Back to the default order (<see cref="Stats.DisplayOrder"/>), keeping what's on or off.</summary>
         public static void ResetOrder(List<StatItem> items)
         {
             if (items == null) return;
@@ -90,7 +124,7 @@ namespace Fizz
         static int Index(StatItem it)
         {
             Stat s;
-            return it != null && Stats.TryParse(it.Id, out s) ? (int)s : int.MaxValue;
+            return it != null && Stats.TryParse(it.Id, out s) ? Stats.DisplayRank(s) : int.MaxValue;
         }
     }
 
@@ -127,6 +161,9 @@ namespace Fizz
         [DataMember(Name = "OffsetX", Order = 26)] public int OffsetX;                      // drag-to-place: nudge from the corner (96-dpi px)
         [DataMember(Name = "OffsetY", Order = 27)] public int OffsetY;
         [DataMember(Name = "frosted", Order = 28)] public bool Frosted;                     // frosted pill backdrop behind the stats
+        [DataMember(Name = "frametimegraph", Order = 29)] public bool FrametimeGraph;       // small live frametime graph under the stats
+        [DataMember(Name = "tempwarnings", Order = 30)] public bool TempWarnings;           // CPU 85/95 °C, GPU 80/90 °C turn amber/red
+        [DataMember(Name = "ignoreapps", Order = 31)] public List<string> IgnoreApps = new List<string>(); // never show the overlay while these are in front
 
         [OnDeserializing]
         void OnDeserializing(StreamingContext c) { ApplyFieldDefaults(); }
@@ -137,6 +174,7 @@ namespace Fizz
             Version = 1; Mode = "Auto"; Corner = "TopLeft"; Margin = 12; ActivePreset = "Full";
             UiTheme = "Dark";
             SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E"; OffsetX = OffsetY = 0; Frosted = false;
+            FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>();
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
             StartWithWindows = true; SampleMs = 500; HotkeyToggle = "Ctrl+Alt+F"; HotkeyLayout = "Ctrl+Alt+L"; HotkeyPreset = "Ctrl+Alt+P";
@@ -175,6 +213,14 @@ namespace Fizz
         {
             if (string.IsNullOrEmpty(exe)) return false;
             foreach (var n in NotGames) if (string.Equals(n, exe, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>On the Ignore list: the overlay never shows while this app is in front, even over a game behind it.</summary>
+        public bool IsIgnored(string exe)
+        {
+            if (string.IsNullOrEmpty(exe) || IgnoreApps == null) return false;
+            foreach (var n in IgnoreApps) if (string.Equals(n, exe, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
 
@@ -219,7 +265,7 @@ namespace Fizz
             var p = new Preset { Name = name };
             var onSet = new HashSet<Stat>(on);
             foreach (var st in on) p.Items.Add(NewItem(st, true));
-            foreach (var d in Stats.All) if (!onSet.Contains(d.Id)) p.Items.Add(NewItem(d.Id, false));
+            foreach (var id in Stats.DisplayOrder) if (!onSet.Contains(id)) p.Items.Add(NewItem(id, false));
             return p;
         }
 
@@ -239,10 +285,13 @@ namespace Fizz
             System.Drawing.Color appAccent;
             AppAccent = TryColor(AppAccent, out appAccent) ? Theme.Hex(appAccent) : "#FF5C9E";
             if (NotGames == null) NotGames = new List<string>();
+            if (IgnoreApps == null) IgnoreApps = new List<string>();
+            IgnoreApps.RemoveAll(string.IsNullOrWhiteSpace);
             if (CpuTempSensor == null) CpuTempSensor = new SensorPick();
             if (GpuTempSensor == null) GpuTempSensor = new SensorPick();
             Presets.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name));
             Games.RemoveAll(g => g == null || string.IsNullOrWhiteSpace(g.Exe));
+            foreach (var g in Games) g.Layout = GameLayouts.Normalize(g.Layout);
             NotGames.RemoveAll(string.IsNullOrWhiteSpace);
 
             if (Presets.Count == 0)
@@ -264,7 +313,7 @@ namespace Fizz
                 if (p.Items == null) p.Items = new List<StatItem>();
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 p.Items.RemoveAll(i => { Stat x; return i == null || !Stats.TryParse(i.Id, out x) || !seen.Add(i.Id); });
-                foreach (var d in Stats.All) if (!seen.Contains(d.Key)) p.Items.Add(NewItem(d.Id, false));
+                AddMissing(p.Items, seen);
                 if (p.FontSize < 7 || p.FontSize > 28 || float.IsNaN(p.FontSize)) p.FontSize = 10.5f;
                 p.Opacity = Math.Max(20, Math.Min(100, p.Opacity));
                 if (p.Layout != "Horizontal") p.Layout = "Vertical";
@@ -290,6 +339,27 @@ namespace Fizz
             if (string.IsNullOrWhiteSpace(HotkeyToggle)) HotkeyToggle = "Ctrl+Alt+F";
             if (string.IsNullOrWhiteSpace(HotkeyLayout)) HotkeyLayout = "Ctrl+Alt+L";
             if (string.IsNullOrWhiteSpace(HotkeyPreset)) HotkeyPreset = "Ctrl+Alt+P";
+        }
+
+        /// <summary>
+        /// Adds metrics a preset doesn't have yet (switched off) at the end, keeping your saved order.
+        /// The 2.0 metric 0.1% low is the exception: it lands right under 1% low.
+        /// </summary>
+        static void AddMissing(List<StatItem> items, HashSet<string> seen)
+        {
+            foreach (var id in Stats.DisplayOrder)
+            {
+                string key = Stats.Get(id).Key;
+                if (seen.Contains(key)) continue;
+                int at = items.Count;
+                if (id == Stat.Low01)
+                {
+                    int pi = items.FindIndex(i => string.Equals(i.Id, "low1", StringComparison.OrdinalIgnoreCase));
+                    if (pi >= 0) at = pi + 1;
+                }
+                items.Insert(at, NewItem(id, false));
+                seen.Add(key);
+            }
         }
 
         public static bool TryColor(string hex, out System.Drawing.Color c)

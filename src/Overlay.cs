@@ -32,6 +32,12 @@ namespace Fizz
         public int OffsetX, OffsetY;   // drag-to-place nudge from the corner, 96-dpi px
         public bool Frosted;           // frosted pill backdrop instead of the plain dark one
 
+        // 2.0: optional live frametime graph (oldest first). GraphCount 0 = no graph.
+        public const int GraphCap = 240;
+        public readonly float[] Graph = new float[GraphCap];
+        public int GraphCount;
+        public long GraphStamp;        // bumped whenever Graph changes, so SameAs stays cheap
+
         public OverlayGroup NextGroup()
         {
             if (GroupCount == Groups.Count) Groups.Add(new OverlayGroup());
@@ -44,7 +50,8 @@ namespace Fizz
         {
             if (o == null || o.GroupCount != GroupCount || o.Vertical != Vertical || o.Background != Background || o.FontPt != FontPt ||
                 o.Opacity != Opacity || o.Accent != Accent || o.Corner != Corner || o.Margin != Margin ||
-                o.OffsetX != OffsetX || o.OffsetY != OffsetY || o.Frosted != Frosted) return false;
+                o.OffsetX != OffsetX || o.OffsetY != OffsetY || o.Frosted != Frosted ||
+                o.GraphCount != GraphCount || (GraphCount > 0 && o.GraphStamp != GraphStamp)) return false;
             for (int i = 0; i < GroupCount; i++)
             {
                 OverlayGroup a = Groups[i], b = o.Groups[i];
@@ -67,6 +74,19 @@ namespace Fizz
             }
             Vertical = o.Vertical; Background = o.Background; FontPt = o.FontPt; Opacity = o.Opacity; Accent = o.Accent; Corner = o.Corner; Margin = o.Margin;
             OffsetX = o.OffsetX; OffsetY = o.OffsetY; Frosted = o.Frosted;
+            GraphCount = o.GraphCount; GraphStamp = o.GraphStamp;
+            if (GraphCount > 0) Array.Copy(o.Graph, Graph, GraphCount);
+        }
+
+        /// <summary>
+        /// Top of the graph's scale in ms: at least 33.3 ms (30 FPS) so a steady game reads as a flat calm line,
+        /// and roomy enough for the worst spike shown, capped at 100 ms.
+        /// </summary>
+        public static float GraphTop(float[] ms, int n)
+        {
+            float max = 0;
+            for (int i = 0; i < n; i++) if (!float.IsNaN(ms[i]) && ms[i] > max) max = ms[i];
+            return Math.Min(100f, Math.Max(33.3f, max * 1.15f));
         }
     }
 
@@ -401,6 +421,14 @@ namespace Fizz
                 }
                 h = padV * 2 + lineH;
             }
+            // optional frametime graph: a strip under the rows (stacked) or at the end of the row (one line)
+            bool graph = c.GraphCount >= 2;
+            float graphW = 0, graphH = 0;
+            if (graph)
+            {
+                if (c.Vertical) { graphH = lineH * 1.5f; h += graphH + rowGap * 3; graphW = Math.Max(w - pad * 2, 72 * scale); w = Math.Max(w, graphW + pad * 2); }
+                else { graphW = 72 * scale; graphH = lineH * 0.8f; w += gapG + graphW; }
+            }
             int iw = Math.Max(8, (int)Math.Ceiling(w)), ih = Math.Max(8, (int)Math.Ceiling(h));
             EnsureSurface(iw, ih);
 
@@ -456,8 +484,55 @@ namespace Fizz
                     x += valW[v++];
                 }
             }
+            if (graph)
+            {
+                RectangleF gr = c.Vertical
+                    ? new RectangleF(pad, padV + c.GroupCount * lineH + Math.Max(0, c.GroupCount - 1) * rowGap + rowGap * 3, graphW, graphH)
+                    : new RectangleF(x + gapG, padV + (lineH - graphH) / 2f, graphW, graphH);
+                DrawGraph(c, gr, scale);
+            }
             g.Flush();
             return new Size(iw, ih);
+        }
+
+        readonly PointF[] graphPts = new PointF[OverlayContent.GraphCap];
+        Pen graphPen, graphBase;
+
+        void DrawGraph(OverlayContent c, RectangleF r, float scale)
+        {
+            int n = Math.Min(c.GraphCount, graphPts.Length);
+            float top = OverlayContent.GraphTop(c.Graph, n);
+            float lw = Math.Max(1f, 1.2f * scale);
+            if (graphPen == null || graphPen.Color != c.Accent || graphPen.Width != lw)
+            {
+                if (graphPen != null) graphPen.Dispose();
+                graphPen = new Pen(c.Accent, lw) { LineJoin = LineJoin.Round };
+            }
+            if (graphBase == null || graphBase.Width != Math.Max(1f, scale))
+            {
+                if (graphBase != null) graphBase.Dispose();
+                graphBase = new Pen(Color.FromArgb(70, 255, 255, 255), Math.Max(1f, scale));
+            }
+            g.DrawLine(graphBase, r.Left, r.Bottom - 0.5f, r.Right, r.Bottom - 0.5f);
+            float step = n > 1 ? r.Width / (OverlayContent.GraphCap - 1) : 0;
+            float x0 = r.Right - step * (n - 1); // newest frame at the right edge
+            for (int i = 0; i < n; i++)
+            {
+                float v = c.Graph[i];
+                if (float.IsNaN(v) || v < 0) v = 0;
+                float y = r.Bottom - 1 - Math.Min(1f, v / top) * (r.Height - 2);
+                graphPts[i] = new PointF(x0 + step * i, y);
+            }
+            var oldMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (n == graphPts.Length) g.DrawLines(graphPen, graphPts);
+            else
+            {
+                var pts = new PointF[n];
+                Array.Copy(graphPts, pts, n);
+                g.DrawLines(graphPen, pts);
+            }
+            g.SmoothingMode = oldMode;
         }
 
         readonly SolidBrush brush = new SolidBrush(Color.White);
@@ -603,6 +678,8 @@ namespace Fizz
                 if (labelFont != null) labelFont.Dispose();
                 brush.Dispose(); shadow.Dispose(); bgBrush.Dispose();
                 if (edgePen != null) edgePen.Dispose();
+                if (graphPen != null) graphPen.Dispose();
+                if (graphBase != null) graphBase.Dispose();
             }
             base.Dispose(disposing);
         }
