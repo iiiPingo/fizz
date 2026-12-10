@@ -52,6 +52,7 @@ namespace Fizz.Tests
             add("FizzStage1Tests", FizzStage1Tests.Run);
             add("FizzStage2Tests", FizzStage2Tests.Run);
             add("FizzStage3Tests", FizzStage3Tests.Run);
+            add("FizzUiPolishTests", FizzUiPolishTests.Run);
             return l;
         }
 

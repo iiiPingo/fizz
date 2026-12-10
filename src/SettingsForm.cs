@@ -542,6 +542,9 @@ namespace Fizz
             return p;
         }
 
+        /// <summary>Switch to a page from outside (a tray balloon, for example).</summary>
+        public void GoTo(string page) { if (pages.ContainsKey(page ?? "")) ShowPage(page, Visible); }
+
         void ShowPage(string name, bool animate)
         {
             ScrollPage next, old;
@@ -1572,14 +1575,13 @@ namespace Fizz
 
         // ================= Shortcuts =================
 
-        MatteCard shortcutCard;
 
         void BuildShortcutsPage()
         {
             var p = Page("Shortcuts");
             int x = PagePad, y = 0;
             int rowH = S96(76), cw = CardW(p);
-            var card = shortcutCard = Card(p, x, y, cw, 0, "Global shortcuts", "They work anywhere, even in a game. Click a box, then press the keys.");
+            var card = Card(p, x, y, cw, 0, "Global shortcuts", "They work anywhere, even in a game. Click a box, then press the keys.");
             int top = card.ContentTop - S96(4);
             var boxes = new HotkeyBox[3];
             for (int i = 0; i < 3; i++)

@@ -5,11 +5,15 @@ https://github.com/iiiPingo/Fizz
 NEW IN 2.0.0
 ------------
 Settings window
-  - Fresh look: rounded cards, smooth animations, a side menu you can collapse to icons.
+  - Fresh look: flat matte cards, smooth animations, a side menu you can collapse to icons.
+  - OLED is the default theme. Dark and Light are on the Appearance page.
+  - Resize or maximize the window. Fizz remembers its size and place.
+  - UI zoom from 80% to 150%: Ctrl+= and Ctrl+- (or Ctrl+wheel), Ctrl+0 resets. Also on the Appearance page.
+  - New Shortcuts page for the hotkeys, with "Reset all shortcuts".
   - Pick an accent colour for the app, or make your own in the colour picker.
   - Live overlay preview on the Overlay page.
   - "Move overlay": drag the overlay anywhere on the screen. It stays click-through in games.
-  - Click a hotkey box and press the keys to set it. Esc cancels, Backspace clears.
+  - Click a shortcut box and press the keys to set it. Esc cancels, Backspace clears.
   - Reorder stats on the Stats page. "Reset order" puts them back.
   - "Add running app..." picks a game straight from what's open.
   - New Sensors page: shows if CPU temps (PawnIO) and FPS (PresentMon) work, with one-click fixes.
@@ -47,7 +51,7 @@ HOTKEYS
   Ctrl+Alt+F  show / hide
   Ctrl+Alt+L  switch layout
   Ctrl+Alt+P  next preset
-  Change them on the Advanced page.
+  Change them on the Shortcuts page.
 
 SETUP
 -----

@@ -13,8 +13,9 @@
 - Optional session tracking with charts, compare and a diagnostic export.
 - Sensor Health page with one-click fixes for CPU temps and FPS.
 - Built-in update check (manual, or daily if you turn it on).
-- Hotkeys: **Ctrl+Alt+F** show/hide, **Ctrl+Alt+L** layout, **Ctrl+Alt+P** next preset. Click a box to change them.
-- Dark, OLED and Light themes with your own accent colour.
+- Hotkeys: **Ctrl+Alt+F** show/hide, **Ctrl+Alt+L** layout, **Ctrl+Alt+P** next preset. Change them on the Shortcuts page.
+- OLED (default), Dark and Light themes with your own accent colour.
+- Resizable settings window with UI zoom from 80% to 150% (Ctrl+= / Ctrl+- / Ctrl+0).
 
 New features start off, so Fizz stays at 0% CPU when no game is running. See `docs/README.txt` for what's new in 2.0.0.
 
@@ -28,7 +29,7 @@ Run games in borderless mode. Some anti-cheats (e.g. FACEIT) may block PawnIO. R
 C# WinForms, .NET Framework 4.8, no NuGet packages.
 - `bash build.sh` builds `out/Fizz.exe` with Mono's `mcs`.
 - Or `dotnet build src/Fizz.csproj` (Windows needs the .NET Framework 4.8 Developer Pack).
-- Tests: `./tests/run.sh` (Mono) or `dotnet build tests/FizzTests/FizzTests.csproj`. Pick suites with `--filter FizzStage1Tests` and list them with `--list`.
+- Tests: `./tests/run.sh` (Mono) or `dotnet build tests/FizzTests/FizzTests.csproj`. Pick suites with `--filter FizzUiPolishTests` and list them with `--list`.
 
 ## Third-party
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) 0.9.6 (MPL-2.0), in `lib/lhm096`

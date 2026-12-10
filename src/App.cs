@@ -238,7 +238,7 @@ namespace Fizz
                 Balloon("Fizz is running without admin", "FPS and CPU temperature are off. Click here to restart Fizz as admin.", RestartAsAdmin);
             else if (!PawnIo)
                 Balloon("CPU temperature needs PawnIO", "Click here to install the PawnIO driver (one-time, asks for permission).", InstallPawnIo);
-            if (HotkeyProblem != null) Balloon("Hotkey problem", HotkeyProblem, OpenSettings);
+            if (HotkeyProblem != null) Balloon("Hotkey problem", HotkeyProblem, () => OpenSettings("Shortcuts"));
         }
 
         /// <summary>Human-readable list of what's not working and why.</summary>
@@ -383,12 +383,15 @@ namespace Fizz
             samplerWake.Set();
         }
 
-        public void OpenSettings()
+        public void OpenSettings() { OpenSettings(null); }
+
+        /// <param name="page">Page to show (null keeps the current one, or Stats for a new window).</param>
+        public void OpenSettings(string page)
         {
             ApplyMotion(); // picks up a change to Windows' animation setting
             if (settingsForm == null || settingsForm.IsDisposed)
             {
-                try { settingsForm = new SettingsForm(this); }
+                try { settingsForm = new SettingsForm(this, page ?? "Stats"); }
                 catch (Exception ex)
                 {
                     Log.Error("OpenSettings", ex);
@@ -399,6 +402,7 @@ namespace Fizz
                 var made = settingsForm;
                 settingsForm.FormClosed += (s, e) => { if (settingsForm == made) settingsForm = null; Settings.Save(); };
             }
+            else if (page != null) settingsForm.GoTo(page);
             settingsForm.Show();
             if (settingsForm.WindowState == FormWindowState.Minimized) settingsForm.WindowState = FormWindowState.Normal;
             settingsForm.Activate();
