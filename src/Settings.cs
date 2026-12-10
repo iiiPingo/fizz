@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
@@ -166,6 +167,13 @@ namespace Fizz
         [DataMember(Name = "ignoreapps", Order = 31)] public List<string> IgnoreApps = new List<string>(); // never show the overlay while these are in front
         [DataMember(Name = "sessiontracking", Order = 32)] public bool SessionTracking;     // save a session summary per game (Sessions page)
         [DataMember(Name = "autoupdatecheck", Order = 33)] public bool AutoUpdateCheck;     // look for a new version on GitHub once a day
+        [DataMember(Name = "uizoom", Order = 34)] public int UiZoom = 100;                  // Settings window zoom, 80..150 %
+        // Settings window placement: X/Y in screen pixels, W/H in 96-dpi units (0 = never saved: default size, centred)
+        [DataMember(Name = "WindowX", Order = 35)] public int WindowX;
+        [DataMember(Name = "WindowY", Order = 36)] public int WindowY;
+        [DataMember(Name = "WindowW", Order = 37)] public int WindowW;
+        [DataMember(Name = "WindowH", Order = 38)] public int WindowH;
+        [DataMember(Name = "WindowMaximized", Order = 39)] public bool WindowMaximized;
 
         [OnDeserializing]
         void OnDeserializing(StreamingContext c) { ApplyFieldDefaults(); }
@@ -177,6 +185,7 @@ namespace Fizz
             UiTheme = "OLED";
             SmoothUi = true; SidebarCollapsed = false; AppAccent = "#FF5C9E"; OffsetX = OffsetY = 0; Frosted = false;
             FrametimeGraph = false; TempWarnings = false; IgnoreApps = new List<string>(); SessionTracking = false; AutoUpdateCheck = false;
+            UiZoom = 100; WindowX = WindowY = WindowW = WindowH = 0; WindowMaximized = false;
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
             StartWithWindows = true; SampleMs = 500; HotkeyToggle = "Ctrl+Alt+F"; HotkeyLayout = "Ctrl+Alt+L"; HotkeyPreset = "Ctrl+Alt+P";
@@ -335,6 +344,8 @@ namespace Fizz
             if (Screen != "Main") Screen = "Active";
             if (Corner != "TopRight" && Corner != "BottomLeft" && Corner != "BottomRight") Corner = "TopLeft";
             Margin = Math.Max(0, Math.Min(200, Margin));
+            UiZoom = Theme.ClampZoom(UiZoom == 0 ? 100 : UiZoom);
+            if (WindowW < 0 || WindowH < 0 || WindowW > 20000 || WindowH > 20000) WindowW = WindowH = 0;
             OffsetX = Math.Max(-8000, Math.Min(8000, OffsetX));
             OffsetY = Math.Max(-8000, Math.Min(8000, OffsetY));
             SampleMs = SampleMs <= 290 ? 250 : SampleMs <= 415 ? 333 : SampleMs <= 750 ? 500 : 1000; // 4x, 3x, 2x, 1x per second
@@ -488,6 +499,50 @@ namespace Fizz
                 s.Repair();
                 return s;
             }
+        }
+    }
+
+    /// <summary>
+    /// Where the Settings window opens: the saved spot when it's still on a screen, otherwise centred on the main screen.
+    /// Pure maths (screens are passed in), so it is tested without a real desktop.
+    /// </summary>
+    internal static class WindowPlacement
+    {
+        public const int DefaultW = 940, DefaultH = 680, MinW = 760, MinH = 540;
+
+        /// <param name="saved">Saved bounds in pixels (Width 0 = nothing saved).</param>
+        /// <param name="workAreas">Screen work areas, main screen first.</param>
+        public static Rectangle Restore(Rectangle saved, Rectangle[] workAreas, Size defaultSize, Size minSize)
+        {
+            if (workAreas == null || workAreas.Length == 0) workAreas = new[] { new Rectangle(0, 0, 1920, 1040) };
+            Rectangle main = workAreas[0];
+            if (saved.Width <= 0 || saved.Height <= 0)
+                return Fit(new Rectangle(main.X + (main.Width - defaultSize.Width) / 2, main.Y + (main.Height - defaultSize.Height) / 2, defaultSize.Width, defaultSize.Height), main, minSize);
+
+            // the screen holding most of the window; if its title bar can't be grabbed anywhere, start over on the main screen
+            Rectangle best = Rectangle.Empty; long bestArea = 0;
+            foreach (var wa in workAreas)
+            {
+                var i = Rectangle.Intersect(wa, saved);
+                long a = (long)i.Width * i.Height;
+                if (a > bestArea) { bestArea = a; best = wa; }
+            }
+            var title = new Rectangle(saved.X + 40, saved.Y, Math.Max(1, saved.Width - 80), 32);
+            bool grabbable = false;
+            foreach (var wa in workAreas) { var i = Rectangle.Intersect(wa, title); if (i.Width >= 64 && i.Height >= 16) { grabbable = true; break; } }
+            if (bestArea == 0 || !grabbable)
+                return Fit(new Rectangle(main.X + (main.Width - saved.Width) / 2, main.Y + (main.Height - saved.Height) / 2, saved.Width, saved.Height), main, minSize);
+            return Fit(saved, best, minSize);
+        }
+
+        /// <summary>At least <paramref name="min"/> (unless the screen is smaller), at most the work area, fully inside it.</summary>
+        public static Rectangle Fit(Rectangle r, Rectangle work, Size min)
+        {
+            int w = Math.Min(work.Width, Math.Max(Math.Min(min.Width, work.Width), r.Width));
+            int h = Math.Min(work.Height, Math.Max(Math.Min(min.Height, work.Height), r.Height));
+            int x = Math.Max(work.X, Math.Min(work.Right - w, r.X));
+            int y = Math.Max(work.Y, Math.Min(work.Bottom - h, r.Y));
+            return new Rectangle(x, y, w, h);
         }
     }
 }

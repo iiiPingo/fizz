@@ -204,10 +204,16 @@ namespace Fizz
     {
         readonly FizzApp app;
         FizzSettings S { get { return app.Settings; } }
-        readonly float k;
+        readonly float dpi, k; // dpi: the monitor's scale; k: dpi x UI zoom (every size in this window)
         readonly Panel body = new Panel(), footer = new Panel();
         readonly NavRail rail;
-        readonly Dictionary<string, Panel> pages = new Dictionary<string, Panel>();
+        readonly Dictionary<string, ScrollPage> pages = new Dictionary<string, ScrollPage>();
+        /// <summary>Side menu pages, top to bottom.</summary>
+        public static readonly string[] PageNames = { "Stats", "Overlay", "Games", "Sensors", "Sessions", "Shortcuts", "Appearance", "Advanced" };
+        WheelRouter wheel;
+        Timer zoomTimer;
+        int pendingZoom = Theme.UiZoom;
+        Label zoomValue;
         readonly Label status = new Label();
         Button closeBtn;
         Panel topLine;
@@ -245,7 +251,7 @@ namespace Fizz
         Button removeGameBtn;
         // advanced
         HotkeyBox hkToggle, hkLayout, hkPreset;
-        Label hkProblem;
+        readonly Label[] hkWarn = new Label[3];
         CheckBox startWin, summaryCheck, csvCheck, gameSummary;
         Segmented themePick;
         SwatchRow appAccentRow;
@@ -265,19 +271,23 @@ namespace Fizz
         public SettingsForm(FizzApp app, string startPage, Point? at)
         {
             this.app = app;
-            k = DpiScaleAt(at);
+            // size and place: the saved window (size in 96 dpi units, so it looks the same on any monitor), else 940 x 680 centred
+            Point? savedAt = S.WindowW > 0 && S.WindowH > 0 ? new Point(S.WindowX, S.WindowY) : at;
+            dpi = DpiScaleAt(savedAt);
+            k = Theme.EffectiveScale(dpi, Theme.UiZoom);
             Text = "Fizz settings";
             windowIcon = Surface.LogoIcon(32, Theme.Accent); // our own clone: clearing the logo cache can never break it
             Icon = windowIcon;
             BackColor = Theme.Bg;
             ForeColor = Theme.Text;
             Font = Theme.Ui(10f);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            StartPosition = at.HasValue ? FormStartPosition.Manual : FormStartPosition.CenterScreen;
-            if (at.HasValue) Location = at.Value;
-            ClientSize = new Size(S96(840), S96(576));
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
+            MinimizeBox = true;
             AutoScaleMode = AutoScaleMode.None;
+            KeyPreview = true;
+            StartPosition = FormStartPosition.Manual;
+            PlaceWindow(savedAt);
 
             rail = new NavRail(k, S.SidebarCollapsed) { Version = "2.0.0", Font = Font };
             body.BackColor = Theme.Bg;
@@ -295,13 +305,9 @@ namespace Fizz
             LayoutShell(rail.CurrentWidth);
 
             BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildSensorsPage(); BuildSessionsPage(); BuildAppearancePage(); BuildAdvancedPage();
-            rail.Add("Stats", Theme.GStats);
-            rail.Add("Overlay", Theme.GOverlay);
-            rail.Add("Games", Theme.GGames);
-            rail.Add("Sensors", Theme.GSensors);
-            rail.Add("Sessions", Theme.GSessions);
-            rail.Add("Appearance", Theme.GLook);
-            rail.Add("Advanced", Theme.GAdvanced);
+            BuildShortcutsPage();
+            var glyphs = new[] { Theme.GStats, Theme.GOverlay, Theme.GGames, Theme.GSensors, Theme.GSessions, Theme.GKeyboard, Theme.GLook, Theme.GAdvanced };
+            for (int i = 0; i < PageNames.Length; i++) rail.Add(PageNames[i], glyphs[i]);
             rail.Picked += n => ShowPage(n, true);
             rail.CollapsedChanged += c => { S.SidebarCollapsed = c; Changed(); };
             rail.WidthChanged += LayoutShell;
@@ -319,6 +325,17 @@ namespace Fizz
             tick.Tick += (s, e) => UpdateStatus();
             tick.Start();
             FormClosed += (s, e) => { tick.Dispose(); if (picker != null && !picker.IsDisposed) picker.Close(); };
+
+            // UI zoom: Ctrl+= / Ctrl+- / Ctrl+0 (ProcessCmdKey) and Ctrl+wheel; rebuilt once the keys settle
+            zoomTimer = new Timer { Interval = 260 };
+            zoomTimer.Tick += (s, e) => { zoomTimer.Stop(); if (pendingZoom != Theme.UiZoom) { string page = currentPage; BeginInvoke(new Action(() => app.UiZoomChanged(pendingZoom, page))); } };
+            FormClosed += (s, e) => zoomTimer.Dispose();
+            wheel = new WheelRouter(this, d => QueueZoom(ZoomKeys.Apply(pendingZoom, d)));
+            Activated += (s, e) => { Application.RemoveMessageFilter(wheel); Application.AddMessageFilter(wheel); };
+            Deactivate += (s, e) => Application.RemoveMessageFilter(wheel);
+            FormClosed += (s, e) => Application.RemoveMessageFilter(wheel);
+            FormClosing += (s, e) => SavePlacement();
+            Resize += (s, e) => LayoutShell(rail.CurrentWidth);
 
             RefreshFromApp();
             ShowPage(pages.ContainsKey(startPage ?? "") ? startPage : "Stats", false);
@@ -341,6 +358,59 @@ namespace Fizz
             using (var g = CreateGraphics()) return g.DpiX / 96f;
         }
 
+        /// <summary>Restores the saved size, place and maximized state, clamped so the window is fully on a screen.</summary>
+        void PlaceWindow(Point? at)
+        {
+            var screens = Screen.AllScreens.OrderBy(sc => sc.Primary ? 0 : 1).Select(sc => sc.WorkingArea).ToArray();
+            Rectangle saved = Rectangle.Empty;
+            if (S.WindowW > 0 && S.WindowH > 0)
+                saved = new Rectangle(S.WindowX, S.WindowY, (int)Math.Round(S.WindowW * dpi), (int)Math.Round(S.WindowH * dpi));
+            else if (at.HasValue)
+                saved = new Rectangle(at.Value.X, at.Value.Y, (int)Math.Round(WindowPlacement.DefaultW * dpi), (int)Math.Round(WindowPlacement.DefaultH * dpi));
+            var min = new Size((int)Math.Round(WindowPlacement.MinW * dpi), (int)Math.Round(WindowPlacement.MinH * dpi));
+            var r = WindowPlacement.Restore(saved, screens, new Size((int)Math.Round(WindowPlacement.DefaultW * dpi), (int)Math.Round(WindowPlacement.DefaultH * dpi)), min);
+            var work = Screen.FromRectangle(r).WorkingArea;
+            MinimumSize = new Size(Math.Min(min.Width, work.Width), Math.Min(min.Height, work.Height));
+            Bounds = r;
+            if (S.WindowMaximized) WindowState = FormWindowState.Maximized;
+        }
+
+        /// <summary>Remembers size (in 96 dpi units), place and maximized state for next time (closing, or a rebuild).</summary>
+        public void SavePlacement()
+        {
+            try
+            {
+                if (!IsHandleCreated || IsDisposed) return;
+                var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                if (r.Width <= 0 || r.Height <= 0) return;
+                float d = dpi;
+                uint dx, dy;
+                IntPtr mon = Native.MonitorFromWindow(Handle, Native.MONITOR_DEFAULTTONEAREST);
+                if (Native.GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx >= 48) d = dx / 96f;
+                S.WindowX = r.X; S.WindowY = r.Y;
+                S.WindowW = (int)Math.Round(r.Width / d); S.WindowH = (int)Math.Round(r.Height / d);
+                S.WindowMaximized = WindowState == FormWindowState.Maximized;
+            }
+            catch (Exception ex) { Log.Error("Settings.SavePlacement", ex); }
+        }
+
+        /// <summary>Shows the new zoom right away; the window is rebuilt at that size once the keys or wheel settle.</summary>
+        void QueueZoom(int percent)
+        {
+            pendingZoom = Theme.ClampZoom(percent);
+            ShowNote("UI zoom " + pendingZoom + "%" + (pendingZoom == Theme.ZoomDefault ? " (default)" : ""));
+            if (zoomValue != null) zoomValue.Text = pendingZoom + "%";
+            zoomTimer.Stop();
+            zoomTimer.Start();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            var cmd = HotkeyBox.AnyRecording ? null : ZoomKeys.Command(keyData);
+            if (cmd.HasValue) { QueueZoom(ZoomKeys.Apply(pendingZoom, cmd.Value)); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         /// <summary>Side menu is <paramref name="navW"/> wide: the pages and footer take the rest (runs every animation step).</summary>
         void LayoutShell(int navW)
         {
@@ -352,7 +422,7 @@ namespace Fizz
             foreach (var p in pages.Values) p.Size = body.Size;
             if (closeBtn != null) closeBtn.Left = footer.Width - closeBtn.Width - S96(16);
             status.SetBounds(S96(18), S96(8), Math.Max(10, footer.Width - S96(140)), S96(36));
-            if (topLine != null) topLine.BringToFront();
+            if (topLine != null) { topLine.Width = w; topLine.BringToFront(); }
             ResumeLayout(false);
         }
 
@@ -360,6 +430,15 @@ namespace Fizz
         {
             base.OnFormClosed(e);
             if (windowIcon != null) { Icon = null; windowIcon.Dispose(); windowIcon = null; }
+            // after the controls are gone: the fonts they borrowed
+            BeginInvokeDispose(new[] { titleFont, cardTitleFont, semiFont, Font });
+        }
+
+        static void BeginInvokeDispose(Font[] fonts)
+        {
+            var t = new Timer { Interval = 50 };
+            t.Tick += (s, e) => { t.Stop(); t.Dispose(); foreach (var f in fonts) if (f != null) try { f.Dispose(); } catch { } };
+            t.Start();
         }
 
         /// <summary>
@@ -374,8 +453,8 @@ namespace Fizz
                 {
                     var r = (Native.RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Native.RECT));
                     Native.SetWindowPos(Handle, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
-                    float newK = (m.WParam.ToInt64() & 0xFFFF) / 96f;
-                    if (Visible && Math.Abs(newK - k) > 0.01f)
+                    float newDpi = (m.WParam.ToInt64() & 0xFFFF) / 96f;
+                    if (Visible && Math.Abs(newDpi - dpi) > 0.01f)
                     {
                         var at = new Point(r.Left, r.Top);
                         string page = currentPage;
@@ -392,7 +471,7 @@ namespace Fizz
 
         Button Btn(string text, int x, int y, int w)
         {
-            return new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.ControlBg, Bounds = new Rectangle(x, y, w, S96(30)) };
+            return new RoundButton { Text = text, ForeColor = Theme.Text, BackColor = Theme.ControlBg, Font = Font, Bounds = new Rectangle(x, y, w, S96(30)) };
         }
 
         static Label Lbl(Control parent, string text, int x, int y, Color? color = null, Font font = null)
@@ -447,18 +526,18 @@ namespace Fizz
             return host.List;
         }
 
-        Panel Page(string name)
+        ScrollPage Page(string name)
         {
-            var p = new Panel { Bounds = new Rectangle(0, 0, body.Width, body.Height), BackColor = Theme.Bg, Visible = false };
+            var p = new ScrollPage { Bounds = new Rectangle(0, 0, body.Width, body.Height), BackColor = Theme.Bg, Visible = false, UiScale = k, AutoScrollMargin = new Size(0, S96(24)) };
             body.Controls.Add(p);
             pages[name] = p;
-            Lbl(p, name, S96(24), S96(14), Theme.Text, Theme.UiTitle(15f));
+            Lbl(p, name, S96(24), S96(14), Theme.Text, TitleFont);
             return p;
         }
 
         void ShowPage(string name, bool animate)
         {
-            Panel next, old;
+            ScrollPage next, old;
             if (!pages.TryGetValue(name, out next)) return;
             pages.TryGetValue(currentPage, out old);
             currentPage = name;
@@ -547,7 +626,7 @@ namespace Fizz
             p.Controls.Add(reset);
 
             int x = S96(336);
-            statTitle = Lbl(p, "", x, S96(116), Theme.Text, Theme.UiSemi(10.5f));
+            statTitle = Lbl(p, "", x, S96(116), Theme.Text, CardTitleFont);
             showLabel = Chk(p, "Show label (e.g. \"GPU\")", x, S96(150), (s, e) => { var it = SelectedItem(); if (it != null) { it.Label = showLabel.Checked; Changed(); } });
             showUnit = Chk(p, "Show unit (64°C vs 64°)", x, S96(178), (s, e) => { var it = SelectedItem(); if (it != null) { it.Unit = showUnit.Checked; Changed(); } });
 
@@ -1140,6 +1219,19 @@ namespace Fizz
             Lbl(p, "The last circle opens a custom colour picker.", x2, y + S96(40), Theme.Dim);
 
             y += S96(84);
+            Lbl(p, "UI zoom", x, y + 7, Theme.Text);
+            var zOut = new RoundButton { Sign = '-', ForeColor = Theme.Text, Bounds = new Rectangle(x2, y, S96(34), S96(32)) };
+            zoomValue = new Label { Text = Theme.UiZoom + "%", AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Text, BackColor = Color.Transparent, Bounds = new Rectangle(x2 + S96(38), y, S96(64), S96(32)) };
+            var zIn = new RoundButton { Sign = '+', ForeColor = Theme.Text, Bounds = new Rectangle(x2 + S96(106), y, S96(34), S96(32)) };
+            var zReset = Btn("Reset", x2 + S96(150), y + S96(1), 0);
+            ((RoundButton)zReset).FitWidth(S96(72));
+            zOut.Click += (s, e) => QueueZoom(ZoomKeys.Apply(pendingZoom, -1));
+            zIn.Click += (s, e) => QueueZoom(ZoomKeys.Apply(pendingZoom, 1));
+            zReset.Click += (s, e) => QueueZoom(Theme.ZoomDefault);
+            p.Controls.AddRange(new Control[] { zOut, zoomValue, zIn, zReset });
+            Lbl(p, "80% to 150%. Ctrl+= and Ctrl+- work anywhere in this window, Ctrl+0 resets.", x2, y + S96(40), Theme.Dim);
+
+            y += S96(84);
             smoothUi = Chk(p, "Smooth UI (animations in this window)", x, y, (s, e) => app.SmoothUiChanged(smoothUi.Checked));
             Lbl(p, "Turned off automatically when Windows' \"Animation effects\" is off.", x + S96(44), y + S96(28), Theme.Dim);
 
@@ -1154,19 +1246,7 @@ namespace Fizz
         void BuildAdvancedPage()
         {
             var p = Page("Advanced");
-            int x = S96(24), x2 = S96(170), y = S96(56);
-            Lbl(p, "Hotkeys", x, y, Theme.Text);
-            Lbl(p, "Click a box, then press the keys. Esc cancels, Backspace clears.", x2 - S96(40), y, Theme.Dim);
-            y += S96(26);
-            Lbl(p, "Show / hide", x, y + 4); hkToggle = Hk(p, x2, y, 0);
-            y += S96(34);
-            Lbl(p, "Switch layout", x, y + 4); hkLayout = Hk(p, x2, y, 1);
-            y += S96(34);
-            Lbl(p, "Next preset", x, y + 4); hkPreset = Hk(p, x2, y, 2);
-            y += S96(34);
-            hkProblem = Lbl(p, "", x2, y, Theme.Warn);
-
-            y += S96(30);
+            int x = S96(24), x2 = S96(170), y = S96(60);
             startWin = Chk(p, "Start with Windows (runs as admin via a scheduled task, no UAC prompt)", x, y, (s, e) => app.StartWithWindowsChanged(startWin.Checked));
             y += S96(28);
             summaryCheck = Chk(p, "Session summaries (only for games you turn it on for, on the Games page)", x, y, (s, e) => { S.SessionSummary = summaryCheck.Checked; Changed(); });
@@ -1190,6 +1270,122 @@ namespace Fizz
         }
 
         static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };
+        static readonly string[] HotkeyDescriptions =
+        {
+            "Hides or shows the overlay right away.",
+            "Flips the overlay between one row and stacked.",
+            "Moves to your next stats preset."
+        };
+        internal static readonly string[] HotkeyDefaults = { "Ctrl+Alt+F", "Ctrl+Alt+L", "Ctrl+Alt+P" };
+
+        // ================= Shortcuts =================
+
+        MatteCard shortcutCard;
+
+        void BuildShortcutsPage()
+        {
+            var p = Page("Shortcuts");
+            int x = S96(24), y = S96(56);
+            Lbl(p, "Click a shortcut, then press the keys. Esc cancels, Backspace clears.", x, y, Theme.Sub);
+            y += S96(32);
+            int rowH = S96(76), cw = Math.Max(S96(480), p.ClientSize.Width - 2 * x);
+            var card = shortcutCard = Card(p, x, y, cw, 0, "Global shortcuts", "They work anywhere, even while a game is in front.");
+            int top = card.ContentTop - S96(4);
+            var boxes = new HotkeyBox[3];
+            for (int i = 0; i < 3; i++)
+            {
+                int ry = top + i * rowH, slot = i;
+                if (i > 0) card.Dividers.Add(ry);
+                Lbl(card, HotkeyActions[i], card.Pad, ry + S96(12), Theme.Text, SemiFont);
+                var desc = Lbl(card, HotkeyDescriptions[i], card.Pad, ry + S96(34), Theme.Sub);
+                desc.AutoSize = false; desc.AutoEllipsis = true;
+                int clearW = S96(30), boxW = S96(190);
+                var clear = new RoundButton { Sign = 'x', Flat = true, ForeColor = Theme.Sub, Bounds = new Rectangle(cw - card.Pad - clearW, ry + S96(16), clearW, S96(30)), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                var box = boxes[i] = Hk(card, cw - card.Pad - clearW - S96(8) - boxW, ry + S96(18), slot);
+                box.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                clear.Click += (s, e) => { if (box.Value != Keys.None) { box.Value = Keys.None; HotkeyPicked(slot, box); } };
+                card.Controls.Add(clear);
+                desc.SetBounds(card.Pad, ry + S96(34), Math.Max(S96(60), box.Left - card.Pad - S96(12)), Font.Height + S96(2));
+                desc.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                var warn = hkWarn[i] = Lbl(card, "", card.Pad, ry + S96(54), Theme.Warn);
+                warn.AutoSize = false; warn.AutoEllipsis = true;
+                warn.SetBounds(card.Pad, ry + S96(54), cw - 2 * card.Pad, Font.Height + S96(2));
+                warn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            }
+            hkToggle = boxes[0]; hkLayout = boxes[1]; hkPreset = boxes[2];
+            card.Height = top + 3 * rowH + S96(4);
+
+            y = card.Bottom + S96(16);
+            var reset = Btn("Reset all shortcuts", x, y, 0);
+            ((RoundButton)reset).FitWidth(S96(150));
+            reset.Click += (s, e) => ResetShortcuts();
+            p.Controls.Add(reset);
+            Lbl(p, "Back to " + string.Join(", ", HotkeyDefaults) + ".", reset.Right + S96(12), y + S96(7), Theme.Dim);
+
+            y = reset.Bottom + S96(28);
+            var inWin = Card(p, x, y, cw, 0, "In this window", "Zoom the settings window (also on the Appearance page).");
+            int iy = inWin.ContentTop - S96(4);
+            string[,] local = { { "Zoom in", "Ctrl+=  or  Ctrl+wheel up" }, { "Zoom out", "Ctrl+-  or  Ctrl+wheel down" }, { "Reset zoom", "Ctrl+0" } };
+            for (int i = 0; i < 3; i++)
+            {
+                int ry = iy + i * S96(40);
+                if (i > 0) inWin.Dividers.Add(ry);
+                Lbl(inWin, local[i, 0], inWin.Pad, ry + S96(11), Theme.Text);
+                var keys = Lbl(inWin, local[i, 1], 0, ry + S96(11), Theme.Sub);
+                keys.Left = cw - inWin.Pad - keys.PreferredWidth;
+                keys.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            }
+            inWin.Height = iy + 3 * S96(40) + S96(6);
+
+            p.Relayout = w =>
+            {
+                int cardW = Math.Max(S96(480), w - 2 * x);
+                shortcutCard.Width = cardW;
+                inWin.Width = cardW;
+            };
+        }
+
+        /// <summary>A flat matte card on <paramref name="parent"/> with a title and a one-line subtitle.</summary>
+        MatteCard Card(Control parent, int x, int y, int w, int h, string title, string subtitle)
+        {
+            var c = new MatteCard(k) { Bounds = new Rectangle(x, y, w, Math.Max(1, h)), Title = title, Subtitle = subtitle, Font = Font };
+            c.TitleFont = CardTitleFont;
+            c.SubFont = Font;
+            parent.Controls.Add(c);
+            return c;
+        }
+
+        // shared fonts, made once per window and freed with it (a zoom or theme rebuild leaks no GDI fonts)
+        Font titleFont, cardTitleFont, semiFont;
+        Font TitleFont { get { return titleFont ?? (titleFont = Theme.UiTitle(15f)); } }
+        Font CardTitleFont { get { return cardTitleFont ?? (cardTitleFont = Theme.UiSemi(10.5f)); } }
+        Font SemiFont { get { return semiFont ?? (semiFont = Theme.UiSemi(10f)); } }
+
+        void ResetShortcuts()
+        {
+            S.HotkeyToggle = HotkeyDefaults[0]; S.HotkeyLayout = HotkeyDefaults[1]; S.HotkeyPreset = HotkeyDefaults[2];
+            app.HotkeysChanged();
+            Changed();
+            loading = true;
+            try { hkToggle.Value = HotkeyValue(S.HotkeyToggle); hkLayout.Value = HotkeyValue(S.HotkeyLayout); hkPreset.Value = HotkeyValue(S.HotkeyPreset); }
+            finally { loading = false; }
+            RefreshHotkeyWarnings();
+            ShowNote(app.HotkeyProblem ?? "Shortcuts are back to " + string.Join(", ", HotkeyDefaults) + ".");
+        }
+
+        /// <summary>Each row's warning: Windows (or another app) owns that shortcut, or the row has none.</summary>
+        void RefreshHotkeyWarnings()
+        {
+            var boxes = new[] { hkToggle, hkLayout, hkPreset };
+            for (int i = 0; i < 3; i++)
+            {
+                if (hkWarn[i] == null) continue;
+                string problem = app.HotkeySlotProblems[i];
+                hkWarn[i].ForeColor = problem != null ? Theme.Warn : Theme.Dim;
+                hkWarn[i].Text = problem != null ? "Windows or another app already uses this. " + problem
+                    : boxes[i] != null && boxes[i].Value == Keys.None ? "No shortcut. Click the box to set one." : "";
+            }
+        }
 
         static Keys HotkeyValue(string spec)
         {
@@ -1216,8 +1412,9 @@ namespace Fizz
             int other = HotkeySpec.FindConflict(values, slot);
             if (other >= 0)
             {
-                hkProblem.ForeColor = Theme.Warn;
-                hkProblem.Text = HotkeySpec.Format(box.Value) + " is already used by \"" + HotkeyActions[other] + "\". Pick another one.";
+                RefreshHotkeyWarnings();
+                hkWarn[slot].ForeColor = Theme.Warn;
+                hkWarn[slot].Text = HotkeySpec.Format(box.Value) + " is already used by \"" + HotkeyActions[other] + "\". Pick another one.";
                 loading = true;
                 try { box.Value = HotkeyValue(specs[slot]); } finally { loading = false; }
                 return;
@@ -1226,8 +1423,9 @@ namespace Fizz
             if (slot == 0) S.HotkeyToggle = spec; else if (slot == 1) S.HotkeyLayout = spec; else S.HotkeyPreset = spec;
             app.HotkeysChanged();
             Changed();
-            hkProblem.ForeColor = app.HotkeyProblem != null ? Theme.Warn : Theme.Sub;
-            hkProblem.Text = app.HotkeyProblem ?? (box.Value == Keys.None ? HotkeyActions[slot] + " has no shortcut now." : "Saved. " + spec + " works right away.");
+            RefreshHotkeyWarnings();
+            ShowNote(app.HotkeySlotProblems[slot] != null ? HotkeyActions[slot] + ": " + app.HotkeySlotProblems[slot]
+                : box.Value == Keys.None ? HotkeyActions[slot] + " has no shortcut now." : "Saved. " + spec + " works right away.");
         }
 
         // ================= refresh / status =================
@@ -1248,7 +1446,6 @@ namespace Fizz
                 screenBox.SelectedIndex = S.MainScreenOnly ? 1 : 0;
                 windowedBox.SelectedIndex = S.PinInWindow ? 0 : 1;
                 hkToggle.Value = HotkeyValue(S.HotkeyToggle); hkLayout.Value = HotkeyValue(S.HotkeyLayout); hkPreset.Value = HotkeyValue(S.HotkeyPreset);
-                hkProblem.Text = app.HotkeyProblem ?? "";
                 startWin.Checked = S.StartWithWindows;
                 summaryCheck.Checked = S.SessionSummary;
                 csvCheck.Checked = S.CsvLog;
@@ -1260,6 +1457,7 @@ namespace Fizz
                 autoUpdate.Checked = S.AutoUpdateCheck;
             }
             finally { loading = false; }
+            RefreshHotkeyWarnings();
             LoadPresetIntoUi();
             LoadGames();
             RefreshPlacement();

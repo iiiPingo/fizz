@@ -117,6 +117,8 @@ namespace Fizz
         int lastPmPid;
         double lastPmCpu;
         public string HotkeyProblem;
+        /// <summary>Per shortcut (0 show / hide, 1 layout, 2 preset): why Windows refused it, or null.</summary>
+        public readonly string[] HotkeySlotProblems = new string[3];
 
         // overlay content + string caches (allocation-free when values are steady)
         readonly OverlayContent content = new OverlayContent();
@@ -129,6 +131,7 @@ namespace Fizz
         {
             Settings = FizzSettings.Load();
             Theme.SetMode(Theme.ParseMode(Settings.UiTheme));
+            Theme.SetZoom(Settings.UiZoom); // before any window or menu font is made
             Color appAccent;
             Theme.SetAccent(FizzSettings.TryColor(Settings.AppAccent, out appAccent) ? appAccent : Theme.DefaultAccent);
             ApplyMotion();
@@ -330,6 +333,7 @@ namespace Fizz
             if (e1 != null) problems.Add("Show / hide: " + e1);
             if (e2 != null) problems.Add("Switch layout: " + e2);
             if (e3 != null) problems.Add("Next preset: " + e3);
+            HotkeySlotProblems[0] = e1; HotkeySlotProblems[1] = e2; HotkeySlotProblems[2] = e3;
             HotkeyProblem = problems.Count == 0 ? null : "Hotkey not set. " + string.Join("; ", problems) + ".";
             if (HotkeyProblem != null) Log.Warn(HotkeyProblem);
         }
@@ -422,6 +426,17 @@ namespace Fizz
             RebuildSettings(page, where);
         }
 
+        /// <summary>New UI zoom (80% to 150%) from the settings window: save it, then rebuild that window at the new size.</summary>
+        public void UiZoomChanged(int percent, string page)
+        {
+            percent = Theme.ClampZoom(percent);
+            if (percent == Settings.UiZoom && percent == Theme.UiZoom) return;
+            Theme.SetZoom(percent);
+            Settings.UiZoom = percent;
+            SaveSoon();
+            if (settingsForm != null && !settingsForm.IsDisposed) RebuildSettings(page, settingsForm.Location);
+        }
+
         public void SmoothUiChanged(bool on)
         {
             Settings.SmoothUi = on;
@@ -437,6 +452,7 @@ namespace Fizz
         {
             var old = settingsForm;
             if (old == null || old.IsDisposed) return;
+            old.SavePlacement(); // the new window opens with the same size, place and maximized state
             SettingsForm fresh;
             try { fresh = new SettingsForm(this, page, where); }
             catch (Exception ex) { Log.Error("RebuildSettings", ex); return; }
