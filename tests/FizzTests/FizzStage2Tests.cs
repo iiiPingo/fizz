@@ -175,7 +175,7 @@ namespace Fizz.Tests
             string cn; int x0, y0;
             OverlayPlacement.FromTopLeft(new Point(1700, 950), size, mon, 12, 1f, out cn, out x0, out y0);
             Ok(cn == "BottomRight", "nearest corner picked");
-            Ok(OverlayPlacement.Hint("TopLeft", 0, 0).Length > 0 && OverlayPlacement.Hint("TopRight", -12, 4).IndexOf('—') < 0, "offset hint (no em dash)");
+            Ok(OverlayPlacement.Hint("TopLeft", 0, 0).Length > 0 && OverlayPlacement.Hint("TopRight", -12, 4).IndexOf('\u2014') < 0, "offset hint (no em dash)");
         }
 
         static void MetricOrderTests()
@@ -232,7 +232,7 @@ namespace Fizz.Tests
             Ok(SensorHealth.DetectAntiCheat(new[] { "vgc" }) == "Riot Vanguard", "Vanguard detected");
             Ok(SensorHealth.DetectAntiCheat(new[] { "notepad.exe" }) == null, "nothing detected");
             string t = SensorHealth.PawnIoText(HealthState.Blocked, true, "FACEIT");
-            Ok(t.Contains("FACEIT") && t.IndexOf('—') < 0, "plain note names the anti-cheat (" + t + ")");
+            Ok(t.Contains("FACEIT") && t.IndexOf('\u2014') < 0, "plain note names the anti-cheat (" + t + ")");
         }
 
         static void Logos()
