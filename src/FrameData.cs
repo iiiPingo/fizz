@@ -279,6 +279,9 @@ namespace Fizz
 
         public int TargetPid { get { lock (gate) return targetPid; } }
 
+        /// <summary>2.0: every frame of the target also goes here (session tracking). Called under this class's lock; keep it tiny.</summary>
+        public Action<float> TargetFrame;
+
         public void ResetSession(string game) { lock (gate) Session.Reset(game); }
         public void AddSessionTemps(float gpu, float cpu) { lock (gate) Session.AddTemps(gpu, cpu); }
 
@@ -316,6 +319,8 @@ namespace Fizz
                 if (count < Cap) count++;
                 recent.Add(r.FrameMs);
                 Session.AddFrame(r.FrameMs);
+                var sink = TargetFrame;
+                if (sink != null) sink(r.FrameMs);
             }
         }
 

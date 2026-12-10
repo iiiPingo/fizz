@@ -61,6 +61,9 @@ namespace Fizz
         public readonly FrameStats Frames = new FrameStats();
         public readonly PresentMonService PresentMon;
         public readonly SensorService Sensors = new SensorService();
+        public readonly SessionStore SessionStore = new SessionStore(Path.Combine(Log.Dir, "sessions"));
+        readonly SessionRecorder recorder;
+        DateTime lastRecorderUtc = DateTime.MinValue;
         public readonly bool Elevated = Startup.IsElevated;
         public bool PawnIo = Startup.PawnIoInstalled;
 
@@ -127,6 +130,8 @@ namespace Fizz
             Theme.SetAccent(FizzSettings.TryColor(Settings.AppAccent, out appAccent) ? appAccent : Theme.DefaultAccent);
             ApplyMotion();
             PresentMon = new PresentMonService(Frames);
+            recorder = new SessionRecorder(SessionStore) { Enabled = Settings.SessionTracking };
+            Frames.TargetFrame = recorder.AddFrame;
             for (int i = 0; i < valueKeys.Length; i++) valueKeys[i] = long.MinValue;
             for (int i = 0; i < Stats.All.Length; i++) { templates[i, 1] = Stats.All[i].Template; templates[i, 0] = StripUnit(Stats.All[i].Template); }
 
@@ -574,6 +579,7 @@ namespace Fizz
             gameInFrontFlag = gameShown || fullCandidate;
             Need need = show ? NeedsFor(preset) : Need.None;
             if (sessionActive) need |= Need.Cpu | Need.Gpu;
+            if (sessionActive && Settings.SessionTracking) need |= Need.Ram;
             if (pickerOpen) need |= Need.Catalog | Need.Cpu | Need.Gpu;
             needFlags = (int)need;
             csvPath = Settings.CsvLog && sessionActive ? csvFile : null;
@@ -618,6 +624,18 @@ namespace Fizz
                 tray.Text = t.Length > 63 ? t.Substring(0, 63) : t;
             }
             if ((DateTime.UtcNow - lastStatusUtc).TotalSeconds >= 60) { lastStatusUtc = DateTime.UtcNow; WriteStatus(); }
+
+            // session tracking (off by default): about once a second, only the focused game counts
+            recorder.Enabled = Settings.SessionTracking;
+            if (recorder.Enabled || recorder.Recording)
+            {
+                var utc = DateTime.UtcNow;
+                if ((utc - lastRecorderUtc).TotalMilliseconds >= 950)
+                {
+                    lastRecorderUtc = utc;
+                    recorder.OnTick(utc, gameInFront && gamePid != 0 ? gameExe : null, gamePid != 0);
+                }
+            }
         }
 
         /// <summary>
@@ -983,6 +1001,7 @@ namespace Fizz
                         work.Fps = fr.Fps; work.Low1 = fr.Low1; work.Low01 = fr.Low01; work.FrameTime = fr.FrameTime; work.PresentMode = fr.Mode;
                         if (sessionActiveFlag) Frames.AddSessionTemps(work.GpuTemp, work.CpuTemp);
                         lock (snapGate) sampled.CopyFrom(work);
+                        if (recorder.Enabled) recorder.AddSample(work);
                         Interlocked.Exchange(ref lastSampleTicks, Stopwatch.GetTimestamp());
 
                         // optional per-game CSV (Stage 2)
@@ -1194,6 +1213,29 @@ namespace Fizz
             catch (Exception ex) { Log.Error("SensorDump", ex); }
         }
 
+        // ================= Sessions page =================
+
+        /// <summary>Saves a diagnostic zip for <paramref name="r"/> to the Desktop (user name and paths scrubbed). Returns its path.</summary>
+        public string ExportDiagnostic(SessionRecord r)
+        {
+            string pawnText, pmText;
+            HealthState pawn, pm;
+            SensorHealthNow(null, out pawn, out pawnText, out pm, out pmText);
+            var settings = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("Mode", Settings.Mode),
+                new KeyValuePair<string, string>("Update rate (ms)", Settings.SampleMs.ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<string, string>("Preset", Settings.ActivePreset),
+                new KeyValuePair<string, string>("Elevated", Elevated ? "yes" : "no"),
+            };
+            var info = DiagnosticExport.Collect(Sensors.CpuName, Sensors.GpuName, PawnIo, pawnText, pmText, settings);
+            string dir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (string.IsNullOrEmpty(dir)) dir = Log.Dir;
+            string path = DiagnosticExport.Export(r, info, dir, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName);
+            Log.Info("Diagnostic exported: " + Path.GetFileName(path));
+            return path;
+        }
+
         // ================= shutdown =================
 
         public void ExitApp(int code)
@@ -1214,6 +1256,8 @@ namespace Fizz
                 SystemEvents.PowerModeChanged -= OnPowerModeChanged;
                 SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
                 if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close();
+                Frames.TargetFrame = null;
+                recorder.Shutdown(DateTime.UtcNow);
                 Settings.Save();
                 tray.Visible = false;
                 overlay.HideOverlay();

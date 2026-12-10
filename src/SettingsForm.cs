@@ -206,7 +206,8 @@ namespace Fizz
         CheckBox startWin, summaryCheck, csvCheck, gameSummary;
         Segmented themePick;
         SwatchRow appAccentRow;
-        CheckBox smoothUi;
+        CheckBox smoothUi, trackingCheck;
+        SessionsView sessions;
         string currentPage = "Stats";
 
         int S96(float v) { return (int)Math.Round(v * k); }
@@ -250,11 +251,12 @@ namespace Fizz
             if (IsHandleCreated) Ui.DarkTitleBar(this); // the DPI check above may have created the window already
             LayoutShell(rail.CurrentWidth);
 
-            BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildSensorsPage(); BuildAppearancePage(); BuildAdvancedPage();
+            BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildSensorsPage(); BuildSessionsPage(); BuildAppearancePage(); BuildAdvancedPage();
             rail.Add("Stats", Theme.GStats);
             rail.Add("Overlay", Theme.GOverlay);
             rail.Add("Games", Theme.GGames);
             rail.Add("Sensors", Theme.GSensors);
+            rail.Add("Sessions", Theme.GSessions);
             rail.Add("Appearance", Theme.GLook);
             rail.Add("Advanced", Theme.GAdvanced);
             rail.Picked += n => ShowPage(n, true);
@@ -965,6 +967,51 @@ namespace Fizz
             finally { loading = was; }
         }
 
+        // ================= Sessions =================
+
+        void BuildSessionsPage()
+        {
+            var p = Page("Sessions");
+            trackingCheck = Chk(p, "Track game sessions", S96(24), S96(56), (s, e) =>
+            {
+                S.SessionTracking = trackingCheck.Checked;
+                if (sessions != null) sessions.TrackingEnabled = S.SessionTracking;
+                Changed();
+            });
+            var hint = Lbl(p, "Starts after a game has been in front for a minute. Keeps the last 25.", S96(24) + trackingCheck.Width + S96(12), S96(58), Theme.Dim);
+            hint.AutoSize = true;
+            int top = S96(92);
+            sessions = new SessionsView(app.SessionStore, k)
+            {
+                Bounds = new Rectangle(S96(12), top, p.Width - S96(24), p.Height - top - S96(8)),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+            };
+            sessions.TrackingEnabled = S.SessionTracking;
+            sessions.StatusMessage += ShowNote;
+            sessions.ExportRequested += r =>
+            {
+                try
+                {
+                    string path = app.ExportDiagnostic(r);
+                    ShowNote("Saved " + System.IO.Path.GetFileName(path) + " to your Desktop.");
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("ExportDiagnostic", ex);
+                    ShowNote("Couldn't save the diagnostic file. " + ex.Message);
+                }
+            };
+            p.Controls.Add(sessions);
+        }
+
+        /// <summary>A short note in the status bar (export done, image copied...).</summary>
+        void ShowNote(string text)
+        {
+            if (IsDisposed) return;
+            status.ForeColor = Theme.Sub;
+            status.Text = text ?? "";
+        }
+
         // ================= Sensors =================
 
         SensorHealthCard health;
@@ -1161,6 +1208,7 @@ namespace Fizz
                 frostedCheck.Checked = S.Frosted;
                 graphCheck.Checked = S.FrametimeGraph;
                 tempWarnCheck.Checked = S.TempWarnings;
+                trackingCheck.Checked = S.SessionTracking;
             }
             finally { loading = false; }
             LoadPresetIntoUi();
