@@ -170,7 +170,7 @@ namespace Fizz.Tests
             Ok(!string.IsNullOrEmpty(Theme.GKeyboard), "Shortcuts has a keyboard icon");
             var d = FizzSettings.CreateDefault();
             Ok(SettingsForm.HotkeyDefaults.SequenceEqual(new[] { d.HotkeyToggle, d.HotkeyLayout, d.HotkeyPreset }), "Reset all shortcuts goes back to the real defaults");
-            Ok(LogoCard.Name_ == "Fizz " + Updater.Current.ToString(3) && LogoCard.Name_ == "Fizz 2.0.1", "About card shows Fizz 2.0.1");
+            Ok(LogoCard.Name_ == "Fizz " + Updater.Current.ToString(3) && LogoCard.Name_ == "Fizz 2.0.2", "About card shows Fizz 2.0.2");
             Ok(LogoCard.Tagline == "A minimal in-game overlay. No hooks, nothing injected.", "About card tagline");
             Ok(ListHost.SnapRows(250, 34) == 238 && ListHost.SnapRows(20, 34) == 34 && ListHost.SnapRows(100, 0) == 100, "lists show whole rows only");
         }

@@ -11,9 +11,9 @@ using System.Threading;
 [assembly: System.Reflection.AssemblyProduct("Fizz")]
 [assembly: System.Reflection.AssemblyDescription("Fizz - in-game performance overlay")]
 [assembly: System.Reflection.AssemblyCompany("iiiPingo")]
-[assembly: System.Reflection.AssemblyVersion("2.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("2.0.1")]
+[assembly: System.Reflection.AssemblyVersion("2.0.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("2.0.2")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Fizz
