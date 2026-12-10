@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Fizz test runner (console exe). Builds tests\Tests.cs, the stage suites in this folder and all of src\.
+    Run everything:          FizzTests.exe
+    Run one suite (about 2 s): FizzTests.exe -f FizzStage1Tests  (same as the long filter option)
+    Zero NuGet packages: it is a plain exe with its own tiny assert helpers (class T in Tests.cs).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>FizzTests</AssemblyName>
+    <RootNamespace>Fizz.Tests</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <StartupObject>Fizz.Tests.T</StartupObject>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CS0618;CS0169;CS0414;CS0649;CS0067</NoWarn>
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3276</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(OS)' != 'Windows_NT' And Exists('/usr/lib/mono/4.8-api')">
+    <FrameworkPathOverride>/usr/lib/mono/4.8-api</FrameworkPathOverride>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Tests.cs" />
+    <Compile Include="*.cs" />
+    <Compile Include="..\..\src\*.cs" Link="src\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="LibreHardwareMonitorLib">
+      <HintPath>..\..\lib\lhm096\LibreHardwareMonitorLib.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\src\fizz.ico" LogicalName="Fizz.fizz.ico" />
+    <EmbeddedResource Include="..\..\src\fizz-tray.ico" LogicalName="Fizz.fizz-tray.ico" />
+    <EmbeddedResource Include="..\..\src\fonts\Outfit-Regular.ttf" LogicalName="Fizz.Outfit-Regular.ttf" />
+    <EmbeddedResource Include="..\..\src\fonts\Outfit-SemiBold.ttf" LogicalName="Fizz.Outfit-SemiBold.ttf" />
+    <None Include="..\..\lib\lhm096\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

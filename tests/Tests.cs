@@ -28,21 +28,60 @@ namespace Fizz.Tests
             return app + "," + pid + ",0x" + swap.ToString("X") + ",DXGI,1,0,0," + mode + ",12.3456,NA," + ft + "," + ft + ",0.1234,5.1234,8.0000,12.3456," + ft + ",4.0,2.9,0.0,12.3,0.5";
         }
 
-        static int Main()
+        /// <summary>
+        /// Every suite, by name. "FizzTests" is the original 1.x suite (each of its parts can also be run alone).
+        /// Usage: FizzTests.exe [--filter Name[,Name...]] [--list]. A filter matches suite or part names, case-insensitive.
+        /// </summary>
+        static List<KeyValuePair<string, Action>> Suites()
         {
+            var l = new List<KeyValuePair<string, Action>>();
+            Action<string, Action> add = (n, a) => l.Add(new KeyValuePair<string, Action>(n, a));
+            add("FizzTests.Parser", Parser);
+            add("FizzTests.Splitter", Splitter);
+            add("FizzTests.Frames", Frames);
+            add("FizzTests.Session", Session);
+            add("FizzTests.Formatting", Formatting);
+            add("FizzTests.SettingsTests", SettingsTests);
+            add("FizzTests.ThemeTests", ThemeTests);
+            add("FizzTests.Hotkeys", Hotkeys);
+            add("FizzTests.OverlayStaysPut", OverlayStaysPut);
+            add("FizzTests.GameExceptions", GameExceptions);
+            add("FizzTests.Perf", Perf);
+            // stage suites (tests/FizzTests/*.cs)
+            return l;
+        }
+
+        static bool Matches(string suite, string[] filters)
+        {
+            if (filters == null || filters.Length == 0) return true;
+            int dot = suite.IndexOf('.');
+            string group = dot < 0 ? suite : suite.Substring(0, dot), part = dot < 0 ? "" : suite.Substring(dot + 1);
+            foreach (var f in filters)
+                if (string.Equals(f, suite, StringComparison.OrdinalIgnoreCase) || string.Equals(f, group, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(f, part, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static int Main(string[] args)
+        {
+            string[] filters = null;
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--list") { foreach (var s in Suites()) Console.WriteLine(s.Key); return 0; }
+                if ((args[i] == "--filter" || args[i] == "-f") && i + 1 < args.Length)
+                    filters = args[++i].Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+            }
             var sw = Stopwatch.StartNew();
-            Parser();
-            Splitter();
-            Frames();
-            Session();
-            Formatting();
-            SettingsTests();
-            ThemeTests();
-            Hotkeys();
-            OverlayStaysPut();
-            GameExceptions();
-            Perf();
-            Console.WriteLine("\n" + pass + " passed, " + fail + " failed (" + sw.ElapsedMilliseconds + " ms)");
+            int ran = 0;
+            foreach (var s in Suites())
+            {
+                if (!Matches(s.Key, filters)) continue;
+                ran++;
+                try { s.Value(); }
+                catch (Exception ex) { Ok(false, s.Key + " threw " + ex); }
+            }
+            if (ran == 0) { Console.WriteLine("No suite matches \"" + string.Join(",", filters) + "\". Use --list to see them."); return 2; }
+            Console.WriteLine("\n" + pass + " passed, " + fail + " failed (" + ran + " suites, " + sw.ElapsedMilliseconds + " ms)");
             return fail == 0 ? 0 : 1;
         }
 

@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Fizz 2.0: SDK-style project for Visual Studio / "dotnet build" on Windows (needs the .NET Framework 4.8
+    Developer Pack, which Visual Studio installs). Zero NuGet packages. build.sh (Mono mcs) still works too.
+    Output layout matches the release zip: Fizz.exe, Fizz.exe.config, the LibreHardwareMonitor DLLs and tools\.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>Fizz</AssemblyName>
+    <RootNamespace>Fizz</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <Version>2.0.0</Version>
+    <Product>Fizz</Product>
+    <Company>iiiPingo</Company>
+    <!-- assembly attributes (title, product, version) live in Program.cs so build.sh and this project agree -->
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>fizz.ico</ApplicationIcon>
+    <AppConfig>Fizz.exe.config</AppConfig>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Deterministic>true</Deterministic>
+    <NoWarn>$(NoWarn);CS0618;CS0169;CS0414;CS0649;CS0067</NoWarn>
+    <!-- Mono's reference set on Linux reports harmless mscorlib 2.0 vs 4.0 unification notes -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3276</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <!-- Linux / macOS: build against Mono's .NET 4.8 reference assemblies instead of a NuGet package -->
+  <PropertyGroup Condition="'$(OS)' != 'Windows_NT' And Exists('/usr/lib/mono/4.8-api')">
+    <FrameworkPathOverride>/usr/lib/mono/4.8-api</FrameworkPathOverride>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="LibreHardwareMonitorLib">
+      <HintPath>..\lib\lhm096\LibreHardwareMonitorLib.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- resource names are what the code loads: Fizz.fizz.ico, Fizz.fizz-tray.ico, Fizz.Outfit-*.ttf -->
+    <EmbeddedResource Include="fizz.ico" LogicalName="Fizz.fizz.ico" />
+    <EmbeddedResource Include="fizz-tray.ico" LogicalName="Fizz.fizz-tray.ico" />
+    <EmbeddedResource Include="fonts\Outfit-Regular.ttf" LogicalName="Fizz.Outfit-Regular.ttf" />
+    <EmbeddedResource Include="fonts\Outfit-SemiBold.ttf" LogicalName="Fizz.Outfit-SemiBold.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- every DLL LibreHardwareMonitor needs at runtime sits next to Fizz.exe -->
+    <None Include="..\lib\lhm096\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <!-- release layout: tools\PresentMon-*.exe and tools\PawnIO_setup*.exe (not in git; copied when present) -->
+    <None Include="..\tools\PresentMon*.exe;..\tools\PawnIO*setup*.exe" Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>
