@@ -2,6 +2,11 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.1.0
+------------
+  - New look for the settings window and dialogs: a darker gradient background, soft cards and
+    brighter accents. The overlay itself is unchanged.
+
 NEW IN 2.0.4
 ------------
   - New "Show in screen shares" switch on the Overlay page, on by default. Share your full

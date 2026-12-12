@@ -319,7 +319,7 @@ namespace Fizz.Tests
             var cur = new Version(2, 0, 0);
             Ok(Updater.IsNewer("v2.0.1", cur) && Updater.IsNewer("2.1.0", cur) && Updater.IsNewer("v10.0.0", cur), "newer versions");
             Ok(!Updater.IsNewer("v2.0.0", cur) && !Updater.IsNewer("1.9.9", cur) && !Updater.IsNewer("garbage", cur), "same, older or junk: no update");
-            Ok(Updater.Current.Major == 2 && Updater.Current.Minor == 0, "this build is 2.0 (" + Updater.Current + ")");
+            Ok(Updater.Current.Major == 2 && Updater.Current.Minor == 1, "this build is 2.1 (" + Updater.Current + ")");
             Ok(Updater.LatestUrl == "https://api.github.com/repos/iiiPingo/Fizz/releases/latest", "GitHub latest-release endpoint");
         }
 

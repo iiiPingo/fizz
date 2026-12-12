@@ -1999,7 +1999,7 @@ namespace Fizz
     /// <summary>The About card: accent-coloured Fizz logo, name, version and tagline. Sizes its height to its text.</summary>
     internal sealed class LogoCard : Control
     {
-        internal const string Name_ = "Fizz 2.0.4";
+        internal const string Name_ = "Fizz 2.1.0";
         internal const string Tagline = "A minimal in-game overlay. No hooks, nothing injected.";
         readonly float k;
         Bitmap logo;
