@@ -12,7 +12,7 @@ namespace Fizz
     /// Fizz's own dark color picker (replaces the white Windows color dialog): a saturation/brightness square,
     /// a hue bar, the family swatches, a hex box, and OK / Cancel.
     /// </summary>
-    internal sealed class ColorPickerForm : Form
+    internal sealed class ColorPickerForm : GlassForm
     {
         readonly Color initial;
         float hue, sat, val;
@@ -48,7 +48,7 @@ namespace Fizz
             using (var g = CreateGraphics()) k = g.DpiX / 96f * Theme.Zoom; // monitor DPI x UI zoom
 
             hex.BorderStyle = BorderStyle.None;
-            hex.BackColor = Theme.ControlBg;
+            hex.BackColor = Theme.Field;
             hex.ForeColor = Theme.Text;
             hex.Font = Font;
             hex.MaxLength = 7;
@@ -192,7 +192,7 @@ namespace Fizz
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Theme.Bg);
+            Theme.Back(g, this);
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             // saturation / brightness square
@@ -238,7 +238,7 @@ namespace Fizz
             Ui.Stroke(g, prevRect, Theme.Border, S(8));
 
             // hex box host
-            Surface.Card(g, hexHost, S(8), Theme.ControlBg);
+            Surface.Card(g, hexHost, S(8), Theme.Field, Palette.Over(Theme.Field, Theme.Edge));
 
             // swatches
             int n = Theme.Swatches.Length;

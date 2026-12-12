@@ -53,6 +53,7 @@ namespace Fizz.Tests
             add("FizzStage2Tests", FizzStage2Tests.Run);
             add("FizzStage3Tests", FizzStage3Tests.Run);
             add("FizzUiPolishTests", FizzUiPolishTests.Run);
+            add("FizzPremiumTests", FizzPremiumTests.Run);
             return l;
         }
 
@@ -70,6 +71,7 @@ namespace Fizz.Tests
         static int Main(string[] args)
         {
             string[] filters = null;
+            if (args.Length >= 2 && args[0] == "--render") return Render.Run(args[1], args.Length > 2 ? args[2] : null);
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--list") { foreach (var s in Suites()) Console.WriteLine(s.Key); return 0; }
@@ -309,17 +311,18 @@ namespace Fizz.Tests
             Ok(json.Contains("\"Theme\": \"Light\"") || json.Contains("\"Theme\":\"Light\""), "theme saved as \"Theme\"");
             Ok(FizzSettings.FromJson(json).UiTheme == "Light", "theme survives a save");
 
-            // Dark: the Fizz 2.0 tokens (#202020 / #1B1B1B / #2D2D2D / #3A3A3A / #3E3E3E / #F2F2F2 / #AAAAAA / #787878)
+            // Dark: the premium gradient page (#1E1C27 to #0E0D13) with see-through glass cards and lines
             Theme.SetMode(ThemeMode.Dark);
-            Ok(Theme.Bg == Color.FromArgb(0x1C, 0x1C, 0x1F) && Theme.Nav == Color.FromArgb(0x16, 0x16, 0x19) && Theme.Card == Color.FromArgb(0x24, 0x24, 0x29)
-               && Theme.ControlBg == Color.FromArgb(0x2B, 0x2B, 0x31) && Theme.Border == Color.FromArgb(0x34, 0x34, 0x3C) && Theme.Text == Color.FromArgb(242, 242, 242), "Dark palette (matte tokens)");
+            Ok(Theme.P.CanvasTop.ToArgb() == Color.FromArgb(0x1E, 0x1C, 0x27).ToArgb() && Theme.P.CanvasBottom.ToArgb() == Color.FromArgb(0x0E, 0x0D, 0x13).ToArgb()
+               && Theme.Glass(Theme.Card).A < 255 && Theme.Glass(Theme.ControlBg).A < 255 && Theme.Border.A < 255
+               && Theme.Text.ToArgb() == Color.FromArgb(0xF5, 0xF4, 0xF8).ToArgb(), "Dark palette (premium gradient, glass)");
             Ok(Theme.AccentText == Theme.Accent, "Dark: plain accent");
             Theme.SetMode(ThemeMode.Oled);
-            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Nav.ToArgb() == Color.Black.ToArgb() && Theme.Hairline == Color.FromArgb(0x1C, 0x1C, 0x22), "OLED: pure black, #1C1C22 hairlines");
+            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.P.CanvasTop.ToArgb() == Color.Black.ToArgb() && Theme.P.CanvasBottom.ToArgb() == Color.Black.ToArgb()
+               && Theme.Glass(Theme.Nav).A == 0 && Theme.Hairline.A > 0 && Theme.Hairline.A < 60, "OLED: pure black page, faint glass hairlines");
             Theme.SetMode(ThemeMode.Light);
-            Ok(Theme.IsLight && Theme.Bg == Color.FromArgb(0xEA, 0xE5, 0xDC) && Theme.Nav == Color.FromArgb(0xE2, 0xDC, 0xD1) && Theme.Card == Color.FromArgb(0xF4, 0xF0, 0xE8)
-               && Theme.Border == Color.FromArgb(0xD6, 0xCF, 0xC3) && Theme.Text == Color.FromArgb(0x1E, 0x1B, 0x18)
-               && Theme.Sub == Color.FromArgb(0x6B, 0x63, 0x59), "Light: warm sand (matte tokens)");
+            Ok(Theme.IsLight && Theme.P.CanvasTop.ToArgb() == Color.FromArgb(0xF6, 0xF2, 0xEA).ToArgb() && Theme.P.CanvasBottom.ToArgb() == Color.FromArgb(0xE4, 0xDE, 0xD2).ToArgb()
+               && Theme.Text.ToArgb() == Color.FromArgb(0x1E, 0x1B, 0x18).ToArgb() && Theme.Sub.ToArgb() == Color.FromArgb(0x5A, 0x53, 0x4A).ToArgb(), "Light: warm sand gradient");
             Ok(Lum(Theme.AccentText) < Lum(Theme.Accent), "Light: accent text darker than the accent");
             foreach (var m in new[] { ThemeMode.Dark, ThemeMode.Oled, ThemeMode.Light })
             {

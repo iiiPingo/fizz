@@ -55,9 +55,10 @@ namespace Fizz.Tests
             Ok(Theme.ParseMode(null) == ThemeMode.Oled && Theme.ParseMode("") == ThemeMode.Oled && Theme.ParseMode("whatever") == ThemeMode.Oled, "unknown or missing theme means OLED");
             Ok(Theme.ParseMode("dark") == ThemeMode.Dark && Theme.ParseMode("Light") == ThemeMode.Light, "Dark and Light still parse");
             var oled = Palette.Oled;
-            Ok(oled.Bg.ToArgb() == Color.Black.ToArgb() && oled.Nav.ToArgb() == Color.Black.ToArgb(), "OLED canvas and side menu are pure black");
-            Ok(oled.Card.ToArgb() == Color.FromArgb(0x11, 0x11, 0x14).ToArgb() && oled.ControlBg.ToArgb() == Color.FromArgb(0x18, 0x18, 0x1D).ToArgb()
-               && oled.Border.ToArgb() == Color.FromArgb(0x23, 0x23, 0x2A).ToArgb(), "OLED card, control and border tokens");
+            Ok(oled.Bg.ToArgb() == Color.Black.ToArgb() && oled.CanvasTop.ToArgb() == Color.Black.ToArgb() && oled.CanvasBottom.ToArgb() == Color.Black.ToArgb()
+               && oled.NavShade.A == 0, "OLED canvas and side menu are pure black");
+            Ok(oled.GCard.A > 0 && oled.GCard.A < oled.GControl.A && oled.GControl.A < oled.GControlHover.A && oled.Border.A < 255
+               && oled.GCard.R == 255 && oled.GCard.G == 255 && oled.GCard.B == 255, "OLED glass gets lighter from card to control to hover");
         }
 
         static void ZoomMath()
@@ -223,9 +224,12 @@ namespace Fizz.Tests
         {
             string src = FindSrc();
             if (src == null) { Ok(true, "source folder not found next to the tests (skipped)"); return; }
-            var hits = Directory.GetFiles(src, "*.cs").Where(f => Path.GetFileName(f) != "Overlay.cs").Where(f => { var t = File.ReadAllText(f); return t.Contains("LinearGradientBrush") || t.Contains("PathGradientBrush"); })
+            // the premium look's gradients live in the shared drawing (Premium.cs, Controls.cs) and the theme previews (Layout.cs); the
+            // in-game overlay's opt-in Frosted backdrop stays in Overlay.cs. Nowhere else, so every window looks the same.
+            var allowed = new[] { "Overlay.cs", "Premium.cs", "Controls.cs", "Layout.cs" };
+            var hits = Directory.GetFiles(src, "*.cs").Where(f => !allowed.Contains(Path.GetFileName(f))).Where(f => { var t = File.ReadAllText(f); return t.Contains("LinearGradientBrush") || t.Contains("PathGradientBrush"); })
                 .Select(Path.GetFileName).ToList();
-            Ok(hits.Count == 0, "no gradient brushes in the settings UI, menus or dialogs" + (hits.Count > 0 ? " (" + string.Join(", ", hits) + ")" : ""));
+            Ok(hits.Count == 0, "gradient brushes only in the shared premium drawing" + (hits.Count > 0 ? " (" + string.Join(", ", hits) + ")" : ""));
             string settings = File.ReadAllText(Path.Combine(src, "SettingsForm.cs")).Replace("\r\n", "\n"); // Windows checkouts use CRLF
             int a = settings.IndexOf("void BuildAdvancedPage()", StringComparison.Ordinal);
             int b = a < 0 ? -1 : settings.IndexOf("\n        }\n", a, StringComparison.Ordinal);

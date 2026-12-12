@@ -41,7 +41,9 @@ namespace Fizz
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            using (var p = Round(r, rad)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+            if (c.A == 0) return;
+            // a surface stand-in (Card, ControlBg...) fills as its glass
+            using (var p = Round(r, rad)) using (var b = new SolidBrush(Theme.Glass(c))) g.FillPath(b, p);
         }
 
         public static void Stroke(Graphics g, RectangleF r, Color c, float rad, float w = 1f)
@@ -51,11 +53,17 @@ namespace Fizz
             using (var p = Round(r, rad)) using (var pen = new Pen(c, w)) g.DrawPath(pen, p);
         }
 
-        /// <summary>Paints the parent's colour behind a control, so rounded corners blend into whatever it sits on.</summary>
-        public static void ParentBg(Graphics g, Control c)
+        /// <summary>A switch or slider knob: a solid disc with a soft shadow under it.</summary>
+        public static void Knob(Graphics g, RectangleF r, Color c)
         {
-            using (var bg = new SolidBrush(c.Parent != null ? c.Parent.BackColor : Theme.Bg)) g.FillRectangle(bg, c.ClientRectangle);
+            var st = Smooth(g);
+            using (var sh = new SolidBrush(Color.FromArgb(Theme.IsLight ? 40 : 90, 0, 0, 0))) g.FillEllipse(sh, r.X, r.Y + Math.Max(1f, r.Height * 0.08f), r.Width, r.Height);
+            using (var b = new SolidBrush(c)) g.FillEllipse(b, r);
+            g.Restore(st);
         }
+
+        /// <summary>Paints what the control sits on (the page's gradient, a card's glass or a plain colour), so rounded corners blend in.</summary>
+        public static void ParentBg(Graphics g, Control c) { Theme.BehindControl(g, c); }
 
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
@@ -66,10 +74,11 @@ namespace Fizz
             {
                 int on = Theme.IsLight ? 0 : 1;
                 if (DwmSetWindowAttribute(f.Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(f.Handle, 19, ref on, 4); // DWMWA_USE_IMMERSIVE_DARK_MODE
-                int caption = Theme.ColorRef(Theme.Nav);
+                // the caption is the top of the page's gradient, so title bar and page read as one surface
+                int caption = Theme.ColorRef(Theme.P.CanvasTop);
                 DwmSetWindowAttribute(f.Handle, 35, ref caption, 4); // DWMWA_CAPTION_COLOR (Win11)
-                // OLED: #1F1F24 window outline so the black window's edge shows (like Discord); Light: the sand border; Dark: system default
-                int border = Theme.Mode == ThemeMode.Oled ? Theme.ColorRef(Theme.Hairline) : Theme.IsLight ? Theme.ColorRef(Theme.Border) : unchecked((int)0xFFFFFFFF);
+                // a faint outline so a dark window's edge shows (like Discord)
+                int border = Theme.ColorRef(Palette.Over(Theme.P.CanvasTop, Theme.Hairline));
                 DwmSetWindowAttribute(f.Handle, 34, ref border, 4); // DWMWA_BORDER_COLOR
                 int text = Theme.IsLight ? Theme.ColorRef(Theme.Text) : unchecked((int)0xFFFFFFFF);
                 DwmSetWindowAttribute(f.Handle, 36, ref text, 4); // DWMWA_TEXT_COLOR: dark on Light, default otherwise
@@ -175,13 +184,20 @@ namespace Fizz
             if (Flat)
             {
                 if (t > 0.01f || down)
-                    Ui.Fill(g, Ui.Inset(new RectangleF(0, 0, Width, Height), 2), down ? Theme.Selected : Color.FromArgb((int)(255 * t), Theme.ControlHover), Math.Min(6, Height * 0.25f));
+                    Ui.Fill(g, Ui.Inset(new RectangleF(0, 0, Width, Height), 2), down ? Theme.Selected : Theme.Mix(Theme.Bg, Theme.ControlHover, t), Math.Min(6, Height * 0.25f));
+            }
+            else if (Primary && !Enabled)
+            {
+                // not available yet: plain glass with dim text, so it never reads as a pressable accent button
+                Ui.Fill(g, r, Theme.ControlBg, rad);
+                Theme.Lit(g, r, rad);
             }
             else if (Primary)
             {
-                Color acc = Enabled ? Theme.Accent : Theme.AccentDark;
-                Color fill = down ? Surface.PrimaryFill(acc, false, true) : Theme.Mix(acc, Surface.PrimaryFill(acc, true, false), t);
-                Ui.Fill(g, r, fill, rad);
+                // the juice: the accent as a gradient with a lit rim, a soft glow while hovered
+                Color acc = Theme.Accent;
+                if (t > 0.01f && Enabled && !down) Theme.Halo(g, r, rad, acc, Math.Max(2f, Height * 0.12f), (int)(70 * t));
+                Theme.AccentFill(g, r, rad, down ? 0f : t, 255, down ? Surface.PrimaryFill(acc, false, true) : acc);
             }
             else if (NavStyle)
             {
@@ -194,7 +210,12 @@ namespace Fizz
             {
                 Color fill = down ? Theme.Selected : Theme.Mix(BackColor, HoverColor, t);
                 Ui.Fill(g, r, fill, rad);
-                if (!Borderless) Ui.Stroke(g, r, Theme.Mix(Theme.Border, Theme.EdgeHover, t), rad);
+                if (!Borderless)
+                {
+                    // raised glass: a lit top edge, a clearer outline while hovered
+                    if (Theme.IsSurface(BackColor)) Theme.Lit(g, r, rad); else Ui.Stroke(g, r, Theme.Border, rad);
+                    if (t > 0.01f) Ui.Stroke(g, r, Color.FromArgb((int)(Theme.EdgeHover.A * t * 0.7f), Theme.EdgeHover), rad);
+                }
             }
             if (NavStyle && Selected)
                 Ui.Fill(g, new RectangleF(2, Height * 0.3f, 3, Height * 0.4f), Theme.Accent, 1.5f);
@@ -222,10 +243,14 @@ namespace Fizz
             if (!string.IsNullOrEmpty(Glyph))
             {
                 float gs = Math.Max(8f, Font.SizeInPoints * (NavStyle ? 1.1f : 1f));
-                if (glyphFont == null || Math.Abs(glyphFont.SizeInPoints - gs) > 0.01f) { if (glyphFont != null) glyphFont.Dispose(); glyphFont = new Font(Theme.IconFont, gs); }
                 var gr = NavStyle ? new Rectangle(textX, 0, (int)(Height * 0.6f), Height) : string.IsNullOrEmpty(Text) ? ClientRectangle : new Rectangle(0, 0, Height, Height);
                 Color gc = !Enabled ? Theme.Dim : NavStyle && Selected ? Theme.AccentText : fg;
-                TextRenderer.DrawText(g, Glyph, glyphFont, gr, gc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                if (Icons.Has(Glyph)) Icons.Draw(g, Glyph, gr, gc, gs * g.DpiY / 72f * 1.25f);   // drawn: sharp at any size
+                else
+                {
+                    if (glyphFont == null || Math.Abs(glyphFont.SizeInPoints - gs) > 0.01f) { if (glyphFont != null) glyphFont.Dispose(); glyphFont = new Font(Theme.IconFont, gs); }
+                    TextRenderer.DrawText(g, Glyph, glyphFont, gr, gc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                }
                 if (NavStyle) textX += (int)(Height * 0.6f) + (int)(Height * 0.2f);
             }
             if (string.IsNullOrEmpty(Text)) return;
@@ -286,11 +311,12 @@ namespace Fizz
             var track = new RectangleF(1.5f, y, w, h - 1);
             Color on = Enabled ? Theme.Accent : Theme.AccentDark;
             float t = Math.Max(0f, Math.Min(1f, KnobPos));
-            Ui.Fill(g, track, Theme.Mix(Theme.ControlHover, on, t), track.Height / 2);
-            if (t < 1f) Ui.Stroke(g, track, Color.FromArgb((int)(255 * (1 - t)), Theme.Mix(Theme.Border, Theme.Dim, 0.5f)), track.Height / 2);
+            // off: a sunken well; on: the accent fills it in (fades with the knob's slide)
+            Theme.Well(g, track, track.Height / 2, 1f);
+            if (t < 0.99f) Ui.Stroke(g, track, Color.FromArgb((int)(Theme.Edge.A * (1 - t)), Theme.Edge), track.Height / 2); // off: still reads as a switch
+            if (t > 0.01f) Theme.AccentFill(g, track, track.Height / 2, 0f, (int)(255 * t), on);
             float k = track.Height - 6, kx = track.X + 3 + (track.Width - k - 6) * t;
-            using (var b = new SolidBrush(Theme.Mix(Theme.Sub, Theme.OnColor(on), t)))
-                g.FillEllipse(b, kx, track.Y + 3, k, k);
+            Ui.Knob(g, new RectangleF(kx, track.Y + 3, k, k), Theme.Mix(Theme.Sub, Theme.OnColor(on), t));
             var tr = new Rectangle((int)(w + 12), 0, Width - (int)(w + 12), Height);
             TextRenderer.DrawText(g, Text, Font, tr, Enabled ? Theme.Text : Theme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         }
@@ -338,6 +364,8 @@ namespace Fizz
         protected override void OnMouseUp(MouseEventArgs e) { drag = false; base.OnMouseUp(e); }
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
         protected override void OnMouseWheel(MouseEventArgs e) { Value += e.Delta > 0 ? 1 : -1; base.OnMouseWheel(e); }
         protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
         protected override void OnKeyDown(KeyEventArgs e)
@@ -355,11 +383,13 @@ namespace Fizz
             float pad = Pad, th = Math.Max(4f, (float)Math.Round(Height * 0.16f)), cy = (float)Math.Round(Height / 2f);
             float t = max > min ? (val - min) / (float)(max - min) : 0;
             float x = pad + t * (Width - 2 * pad);
-            Ui.Fill(g, new RectangleF(pad, cy - th / 2, Width - 2 * pad, th), Theme.IsLight ? Theme.Selected : Theme.ControlHover, th / 2);
-            if (x - pad > 0.5f) Ui.Fill(g, new RectangleF(pad, cy - th / 2, x - pad, th), Theme.Accent, th / 2);
+            Theme.Well(g, new RectangleF(pad, cy - th / 2, Width - 2 * pad, th), th / 2, 1f);
+            if (x - pad > 0.5f) Theme.AccentFill(g, new RectangleF(pad, cy - th / 2, Math.Max(th, x - pad), th), th / 2);
             float r = (float)Math.Round(Height * (hover || drag ? 0.3f : 0.26f));
-            using (var b = new SolidBrush(Theme.IsLight ? Color.White : Theme.Text)) g.FillEllipse(b, x - r, cy - r, r * 2, r * 2);
-            using (var p = new Pen(Theme.Accent, 2f)) g.DrawEllipse(p, x - r + 1, cy - r + 1, r * 2 - 2, r * 2 - 2);
+            if (hover || drag || FocusRing.Show(this)) Theme.Halo(g, new RectangleF(x - r, cy - r, r * 2, r * 2), r, Theme.Accent, r * 0.5f, 60);
+            Ui.Knob(g, new RectangleF(x - r, cy - r, r * 2, r * 2), Theme.IsLight ? Color.White : Theme.Text);
+            Ui.Smooth(g);
+            using (var p = new Pen(Theme.Accent, Math.Max(2f, r * 0.2f))) g.DrawEllipse(p, x - r + 1, cy - r + 1, r * 2 - 2, r * 2 - 2);
         }
     }
 }
@@ -390,7 +420,7 @@ namespace Fizz
             set { this.value = Color.FromArgb(255, value.R, value.G, value.B); Invalidate(); }
         }
 
-        int Count { get { return Theme.Swatches.Length + 1; } }
+        public int Count { get { return Theme.Swatches.Length + 1; } }
         int CustomIndex { get { return Theme.Swatches.Length; } }
         bool IsPreset { get { return Array.Exists(Theme.Swatches, p => p.ToArgb() == value.ToArgb()); } }
         /// <summary>Space between circles, so the row breathes.</summary>
@@ -409,8 +439,7 @@ namespace Fizz
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            Color bg = Parent != null ? Parent.BackColor : Theme.Bg;
-            using (var b = new SolidBrush(bg)) g.FillRectangle(b, ClientRectangle);
+            Ui.ParentBg(g, this);
             Ui.Smooth(g);
             float k = Height / 36f;
             for (int i = 0; i < Count; i++)
@@ -421,13 +450,27 @@ namespace Fizz
                 Color col = custom ? (IsPreset ? Theme.ControlHover : value) : Theme.Swatches[i];
                 bool sel = custom ? !IsPreset : Theme.Swatches[i].ToArgb() == value.ToArgb();
                 float big = i == grown && grow != null ? 1f + 0.14f * grow.Value : 1f;
-                if (sel || i == hover) Disc(g, center, 15 * k * Math.Min(big, 1.06f), sel ? Theme.Text : Theme.Border);
-                Disc(g, center, 13 * k * Math.Min(big, 1.06f), bg);
-                Disc(g, center, 11 * k * big, col);
+                // the ring is a stroke with a clear gap inside it, so the gradient and glass show through (no solid cut-out)
+                if (sel || i == hover)
+                {
+                    float ring = 14 * k * Math.Min(big, 1.06f), pw = Math.Max(1.5f, 2f * k);
+                    if (sel) Theme.Halo(g, new RectangleF(center.X - ring, center.Y - ring, ring * 2, ring * 2), ring, col, 3f * k, 60);
+                    using (var pen = new Pen(sel ? Theme.Text : Theme.EdgeHover, pw)) g.DrawEllipse(pen, center.X - ring, center.Y - ring, ring * 2, ring * 2);
+                }
                 if (custom && IsPreset)
                 {
-                    if (iconFont == null) iconFont = new Font(Theme.IconFont, 10f * k);
-                    TextRenderer.DrawText(g, "\uE710", iconFont, c, Theme.Sub, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding); // Add
+                    float rr = 11 * k * big;
+                    Ui.Fill(g, new RectangleF(center.X - rr, center.Y - rr, rr * 2, rr * 2), Theme.ControlHover, rr);
+                    Icons.Draw(g, Icons.Add, c, Theme.Sub, 15f * k);
+                }
+                else
+                {
+                    var dr = new RectangleF(center.X - 11 * k * big, center.Y - 11 * k * big, 22 * k * big, 22 * k * big);
+                    // a little depth: lighter at the top, a faint lit rim
+                    using (var path = Ui.Round(dr, dr.Width / 2))
+                    using (var lb = new LinearGradientBrush(new RectangleF(dr.X, dr.Y - 1, dr.Width, dr.Height + 2), Theme.Mix(col, Color.White, 0.16f), Theme.Mix(col, Color.Black, 0.08f), 90f))
+                        g.FillPath(lb, path);
+                    Ui.Stroke(g, dr, Color.FromArgb(60, 255, 255, 255), dr.Width / 2);
                 }
             }
         }
@@ -527,8 +570,8 @@ namespace Fizz
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
         /// <summary>Recessed track colour (darker than the card on OLED / Dark, a deeper sand on Light).</summary>
-        public static Color TrackColor { get { return Theme.IsLight ? Theme.Selected : Theme.Bg; } }
-        public static Color PillColor { get { return Theme.IsLight ? Theme.ControlBg : Theme.ControlHover; } }
+        public static Color TrackColor { get { return Theme.P.Well; } }
+        public static Color PillColor { get { return Theme.IsLight ? Theme.Card : Theme.ControlHover; } }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -537,8 +580,8 @@ namespace Fizz
             Ui.Smooth(g);
             float rad = Math.Min(9, Height * 0.28f);
             var track = Ui.StrokeRect(Width, Height);
-            Ui.Fill(g, track, TrackColor, rad);
-            Ui.Stroke(g, track, Focused ? Theme.EdgeHover : Theme.Border, rad);
+            Theme.Well(g, track, rad, 1f);
+            if (FocusRing.Show(this)) Ui.Stroke(g, track, Theme.EdgeHover, rad); // keyboard only (see FocusRing)
             // the raised pill glides to the picked cell (flat fill, crisp 1px edge, no underline)
             float at = glide != null ? glide.Value : index;
             var c0 = Cell(0);
@@ -547,10 +590,10 @@ namespace Fizz
                 if (i == hover && i != index)
                 {
                     var hc = Cell(i);
-                    Ui.Fill(g, new RectangleF(hc.X + 0.5f, hc.Y + 0.5f, hc.Width - 1, hc.Height - 1), Color.FromArgb(Theme.IsLight ? 140 : 110, PillColor), rad - 2);
+                    Ui.Fill(g, new RectangleF(hc.X + 0.5f, hc.Y + 0.5f, hc.Width - 1, hc.Height - 1), Theme.Mix(Theme.Bg, PillColor, Theme.IsLight ? 0.55f : 0.45f), rad - 2);
                 }
             Ui.Fill(g, sc, PillColor, rad - 2);
-            Ui.Stroke(g, sc, Theme.IsLight ? Theme.Border : Theme.EdgeHover, rad - 2);
+            Theme.Lit(g, sc, rad - 2);
             for (int i = 0; i < Items.Length; i++)
             {
                 var c = Cell(i);
@@ -567,6 +610,8 @@ namespace Fizz
         public float Radius = 8;
         public Color Fill = Theme.ControlBg;
         public Color Edge = Theme.Border;
+        /// <summary>A sunken input well (text boxes, lists): a faint inner shadow along the top instead of a lit edge.</summary>
+        public bool Sunken;
         public RoundHost()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -578,6 +623,16 @@ namespace Fizz
             var r = Ui.StrokeRect(Width, Height);
             Ui.Fill(g, r, Fill, Radius);
             Ui.Stroke(g, r, Edge, Radius);
+            if (Sunken && r.Height > 6)
+            {
+                var st = Ui.Smooth(g);
+                var e2 = Ui.Inset(r, 1f);
+                using (var path = Ui.Round(e2, Math.Max(0, Radius - 1)))
+                using (var b = new LinearGradientBrush(new RectangleF(e2.X, e2.Y - 1, e2.Width, Math.Min(e2.Height, 10f) + 2), Color.FromArgb(Theme.IsLight ? 22 : 60, 0, 0, 0), Color.FromArgb(0, 0, 0, 0), 90f) { WrapMode = WrapMode.TileFlipX })
+                using (var pen = new Pen(b, 1f))
+                    g.DrawPath(pen, path);
+                g.Restore(st);
+            }
         }
     }
 
@@ -628,11 +683,11 @@ namespace Fizz
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            using (var bg = new SolidBrush(Parent != null ? Parent.BackColor : Theme.ControlBg)) g.FillRectangle(bg, ClientRectangle);
+            Ui.ParentBg(g, this);
             Ui.Smooth(g);
             if (!Needed) return;
             var t = Thumb();
-            int a = (int)(255 * Math.Max(0f, Math.Min(1f, fade.Value)));
+            int a = (int)(Theme.Thumb.A * Math.Max(0f, Math.Min(1f, fade.Value)));
             Ui.Fill(g, t, drag ? Theme.Accent : Color.FromArgb(a, Theme.Thumb), t.Width / 2);
         }
         void ScrollTo(int y)
@@ -725,7 +780,8 @@ namespace Fizz
             var r = Ui.StrokeRect(Width, Height);
             float rad = Math.Min(8f * Height / 32f + 1, Height * 0.3f);
             Ui.Fill(g, r, hover && Enabled ? Theme.ControlHover : Theme.ControlBg, rad);
-            Ui.Stroke(g, r, hover && Enabled ? Theme.EdgeHover : Theme.Border, rad);
+            Theme.Lit(g, r, rad);
+            if (hover && Enabled) Ui.Stroke(g, r, Color.FromArgb(Theme.EdgeHover.A * 7 / 10, Theme.EdgeHover), rad);
             int pad = (int)(Height * 0.35f);
             var tr = new Rectangle(pad, 0, Width - pad * 2 - Height / 2, Height);
             TextRenderer.DrawText(g, Convert.ToString(SelectedItem), Font, tr, Enabled ? Theme.Text : Theme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
@@ -747,13 +803,13 @@ namespace Fizz
 
         public DarkNum()
         {
-            BackColor = Theme.ControlBg;
+            BackColor = Theme.Field; Fill = Theme.Field; Sunken = true;
             box.BorderStyle = BorderStyle.None;
-            box.BackColor = Theme.ControlBg;
+            box.BackColor = Theme.Field;
             box.ForeColor = Theme.Text;
             box.TextAlign = HorizontalAlignment.Center;
-            Edge = Theme.Border;
-            foreach (var b in new[] { minus, plus }) { b.BackColor = Theme.ControlBg; b.ForeColor = Theme.Text; b.TabStop = false; b.Flat = true; }
+            Edge = Theme.NumEdge;
+            foreach (var b in new[] { minus, plus }) { b.BackColor = Theme.Field; b.ForeColor = Theme.Text; b.TabStop = false; b.Flat = true; }
             minus.Sign = '-'; plus.Sign = '+';
             minus.Click += (s, e) => Value -= inc;
             plus.Click += (s, e) => Value += inc;

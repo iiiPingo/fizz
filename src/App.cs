@@ -23,6 +23,7 @@ namespace Fizz
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            FocusRing.Install(); // focus rings only while using the keyboard
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
             var uiErrors = new Queue<DateTime>();
@@ -72,6 +73,7 @@ namespace Fizz
 
         readonly OverlayWindow overlay = new OverlayWindow();
         readonly HubWindow hub = new HubWindow();
+        ThemeListener themeListener;
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer uiTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -176,6 +178,8 @@ namespace Fizz
                 t.Start();
             };
             RegisterHotkeys();
+            try { themeListener = new ThemeListener(); themeListener.ThemeBroadcast += TakeOutsideTheme; }
+            catch (Exception ex) { Log.Error("ThemeListener", ex); }
 
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -421,6 +425,28 @@ namespace Fizz
             Settings.UiTheme = Theme.ModeName(m);
             SaveSoon();
             RebuildSettings(page, where);
+        }
+
+        /// <summary>
+        /// Minibar applied a theme to all apps: take only the theme and accent from settings.json (other settings in memory
+        /// may be newer), keep them in memory so the next save doesn't write the old theme back, and retheme live.
+        /// </summary>
+        void TakeOutsideTheme()
+        {
+            if (!System.IO.File.Exists(FizzSettings.FilePath)) return;
+            var file = FizzSettings.Load(FizzSettings.FilePath);
+            if (file.SaveBlocked) return; // couldn't read it
+            ThemeMode mode; Color accent;
+            if (!ThemeListener.Outside(Settings, file, out mode, out accent)) return;
+            Theme.SetMode(mode);
+            Settings.UiTheme = Theme.ModeName(mode);
+            Theme.SetAccent(accent);
+            Settings.AppAccent = Theme.Hex(Theme.Accent);
+            var oldTray = tray.Icon;
+            tray.Icon = Theme.LoadTrayIcon(SystemInformation.SmallIconSize.Width);
+            if (oldTray != null) oldTray.Dispose();
+            Theme.ClearCanvases();
+            RebuildSettings(null, Point.Empty);
         }
 
         /// <summary>A new app accent (preset or custom): applied live, like the theme.</summary>
@@ -1396,6 +1422,7 @@ namespace Fizz
                 PresentMon.Dispose();
                 Sensors.Dispose();
                 hub.Dispose();
+                if (themeListener != null) themeListener.Dispose();
                 tray.Dispose();
                 overlay.Dispose();
                 if (placer != null && !placer.IsDisposed) placer.Close();

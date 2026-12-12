@@ -107,7 +107,8 @@ namespace Fizz
             EnsureFonts();
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Nav);
+            // the page's gradient, shaded a little: the side menu and the page read as one window
+            if (!Theme.Backdrop(g, this, Theme.Nav, ClientRectangle)) g.Clear(Theme.Nav);
             float open = Openness;
 
             // toggle: the plain Fizz glyph (white on Dark / OLED, ink on Light), no coloured box
@@ -132,9 +133,12 @@ namespace Fizz
                 var r0 = Row(0);
                 float y = r0.Y + pill.Value * (S(RowDip) + S(RowGapDip));
                 var pr = new RectangleF(r0.X, y, r0.Width, r0.Height);
+                // a glass pill with a lit edge, and the accent bar glowing softly
                 Ui.Fill(g, pr, Theme.NavSelected, S(7));
-                if (!Theme.Hairline.IsEmpty) Ui.Stroke(g, pr, Theme.Hairline, S(7));
-                Ui.Fill(g, new RectangleF(pr.X + S(3), pr.Y + pr.Height * 0.28f, S(3), pr.Height * 0.44f), Theme.Accent, S(1.5f));
+                Theme.Lit(g, pr, S(7));
+                var bar = new RectangleF(pr.X + S(3), pr.Y + pr.Height * 0.28f, S(3), pr.Height * 0.44f);
+                Theme.Halo(g, bar, S(1.5f), Theme.Accent, S(4), 90);
+                Theme.AccentFill(g, bar, S(1.5f));
             }
 
             for (int i = 0; i < items.Count; i++)
@@ -143,13 +147,14 @@ namespace Fizz
                 bool sel = i == selected;
                 if (i == hover && !sel) Ui.Fill(g, r, Theme.NavHover, S(7));
                 var glyphBox = new Rectangle(r.X + (CollapsedWidth - S(12) - S(24)) / 2, r.Y, S(24), r.Height);
-                TextRenderer.DrawText(g, items[i].Glyph, glyphFont, glyphBox, sel ? Theme.AccentText : Theme.Sub,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Color gc = sel ? Theme.AccentText : Theme.Sub;
+                if (Icons.Has(items[i].Glyph)) Icons.Draw(g, items[i].Glyph, glyphBox, gc, S(19));   // drawn: sharp at every scale
+                else TextRenderer.DrawText(g, items[i].Glyph, glyphFont, glyphBox, gc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 if (open > 0.05f)
                 {
                     Color c = sel ? Theme.Text : Theme.Sub;
                     var textBox = new Rectangle(glyphBox.Right + S(10), r.Y, Math.Max(0, r.Right - glyphBox.Right - S(12)), r.Height);
-                    TextRenderer.DrawText(g, items[i].Name, textFont, textBox, Theme.Mix(Theme.Nav, c, open),
+                    TextRenderer.DrawText(g, items[i].Name, textFont, textBox, Theme.Mix(Theme.Solid(Theme.Nav), c, open),
                         TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                 }
             }
@@ -159,7 +164,7 @@ namespace Fizz
             var vr = new Rectangle(0, Height - S(30), Width, S(22));
             TextRenderer.DrawText(g, ver, versionFont, vr, Theme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
-            if (!Theme.Hairline.IsEmpty) using (var p = new Pen(Theme.Hairline)) g.DrawLine(p, Width - 1, 0, Width - 1, Height);
+            using (var p = new Pen(Theme.Hairline)) g.DrawLine(p, Width - 1, 0, Width - 1, Height);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)

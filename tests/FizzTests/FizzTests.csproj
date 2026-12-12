@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <Compile Include="..\Tests.cs" />
+    <Compile Include="..\Render.cs" />
     <Compile Include="*.cs" />
     <Compile Include="..\..\src\*.cs" Link="src\%(Filename)%(Extension)" />
   </ItemGroup>

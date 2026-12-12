@@ -43,7 +43,7 @@ namespace Fizz
     }
 
     /// <summary>Dark popup listing the apps open right now, with a search box that also takes a typed exe name.</summary>
-    internal sealed class RunningAppPicker : Form
+    internal sealed class RunningAppPicker : GlassForm
     {
         readonly float k;
         readonly TextBox search;
@@ -79,7 +79,7 @@ namespace Fizz
             Text = "Pick an app";
 
             searchHost = new Rectangle(S(10), S(10), ClientSize.Width - S(20), S(34));
-            search = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.ControlBg, ForeColor = Theme.Text, Font = Font };
+            search = new TextBox { BorderStyle = BorderStyle.None, BackColor = Theme.Field, ForeColor = Theme.Text, Font = Font };
             search.SetBounds(searchHost.X + S(10), searchHost.Y + (searchHost.Height - search.PreferredHeight) / 2 + 1, searchHost.Width - S(20), search.PreferredHeight);
             search.TextChanged += (s, e) => Reload();
             Controls.Add(search);
@@ -213,8 +213,8 @@ namespace Fizz
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
-            Ui.Fill(g, searchHost, Theme.ControlBg, S(8));
+            Theme.Back(g, this);
+            Ui.Fill(g, searchHost, Theme.Field, S(8));
             Ui.Stroke(g, searchHost, search.Focused ? Theme.Accent : Theme.Border, S(8));
             if (search.TextLength == 0)
             {

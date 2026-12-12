@@ -10,7 +10,7 @@ using System.Windows.Forms;
 namespace Fizz
 {
     /// <summary>Dark "What's new" dialog with a Download & update button. The app launches the new exe and exits.</summary>
-    internal sealed class UpdateDialog : Form
+    internal sealed class UpdateDialog : GlassForm
     {
         readonly ReleaseInfo release;
         readonly NotesView notes;
@@ -45,7 +45,7 @@ namespace Fizz
             };
             notes = new NotesView { Text = CleanNotes(release.Body), Font = Font };
             progress = new Label { Text = "", ForeColor = Theme.Sub, AutoSize = false, BackColor = Color.Transparent, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
-            update = new RoundButton { Text = "Download & update", ForeColor = Color.White, BackColor = Theme.Accent, HoverColor = Theme.Mix(Theme.Accent, Color.White, 0.15f) };
+            update = new RoundButton { Text = "Download & update", ForeColor = Color.White, BackColor = Theme.Bg, Primary = true };
             later = new RoundButton { Text = "Not now", ForeColor = Theme.Text, BackColor = Theme.ControlBg };
             update.Click += (s, e) => StartUpdate();
             later.Click += (s, e) => Close();

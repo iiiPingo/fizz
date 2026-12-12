@@ -60,7 +60,7 @@ namespace Fizz
             DrawMode = DrawMode.OwnerDrawFixed;
             ItemHeight = itemHeight;
             BorderStyle = BorderStyle.None;
-            BackColor = Theme.ControlBg;
+            BackColor = Theme.Field;
             ForeColor = Theme.Text;
             IntegralHeight = false;
             AllowDrop = true;
@@ -185,9 +185,9 @@ namespace Fizz
             List = list;
             k = scale;
             Radius = (int)Math.Round(10 * k);
-            BackColor = Theme.ControlBg;
-            list.BackColor = Theme.ControlBg;
-            list.Rail = new ScrollRail(list) { BackColor = Theme.ControlBg };
+            BackColor = Theme.Field; Fill = Theme.Field; Edge = Theme.HostEdge; Sunken = true;
+            list.BackColor = Theme.Field;
+            list.Rail = new ScrollRail(list) { BackColor = Theme.Field };
             Controls.Add(list);
             Controls.Add(list.Rail);
         }
@@ -210,7 +210,7 @@ namespace Fizz
         }
     }
 
-    internal sealed class SettingsForm : Form
+    internal sealed class SettingsForm : GlassForm
     {
         readonly FizzApp app;
         FizzSettings S { get { return app.Settings; } }
@@ -326,19 +326,12 @@ namespace Fizz
         /// <summary>The side menu, every page and the footer, built at the current scale <see cref="k"/>.</summary>
         void BuildContent()
         {
-            body = new Panel(); footer = new Panel(); status = new Label();
+            body = new SPanel(); footer = new SPanel(); status = new Label { BackColor = Color.Transparent };
             rail = new NavRail(k, S.SidebarCollapsed) { Version = Updater.Current.ToString(3), Font = Font };
             body.BackColor = Theme.Bg;
-            footer.BackColor = Theme.Bg; // flat: one hairline on top, muted status left, Close right
-            footer.Paint += (s, e) => { using (var pen = new Pen(Theme.Hairline.IsEmpty ? Theme.Border : Theme.Hairline)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
+            footer.BackColor = Theme.Bg; // on the page's gradient: one faint hairline on top, muted status left, Close right
+            footer.Paint += (s, e) => { using (var pen = new Pen(Theme.Hairline)) e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0); };
             Controls.AddRange(new Control[] { rail, body, footer });
-            if (!Theme.Hairline.IsEmpty)
-            {
-                // OLED and Light: a 1px hairline right under the title bar (y = 0), so the window's parts stay apart
-                topLine = new Panel { Bounds = new Rectangle(0, 0, ClientSize.Width, 1), BackColor = Theme.Hairline };
-                Controls.Add(topLine);
-                topLine.BringToFront();
-            }
             LayoutShell(rail.CurrentWidth);
 
             BuildStatsPage(); BuildLookPage(); BuildGamesPage(); BuildSensorsPage(); BuildSessionsPage(); BuildAppearancePage(); BuildAdvancedPage();
@@ -357,6 +350,20 @@ namespace Fizz
             closeBtn = FitBtn(footer, "Close", 0, S96(11), S96(88));
             closeBtn.Click += (s, e) => Close();
             LayoutShell(rail.CurrentWidth);
+            Glassify(this);
+        }
+
+        /// <summary>
+        /// Plain labels and link labels take their parent's colour, which is a solid stand-in for the page or a card: make
+        /// them see-through so the gradient and the glass show behind their text (their parent paints it).
+        /// </summary>
+        internal static void Glassify(Control root)
+        {
+            foreach (Control c in root.Controls)
+            {
+                if ((c.GetType() == typeof(Label) || c.GetType() == typeof(LinkLabel)) && Theme.IsSurface(c.BackColor)) c.BackColor = Color.Transparent;
+                if (c.HasChildren) Glassify(c);
+            }
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
@@ -382,6 +389,7 @@ namespace Fizz
                 Controls.Clear();
                 foreach (var c in old) c.Dispose();
                 pages.Clear();
+                pageTitles.Clear();
                 for (int i = 0; i < hkWarn.Length; i++) hkWarn[i] = null;
                 titleFont = cardTitleFont = semiFont = null;
                 topLine = null; zoomValue = null;
@@ -500,7 +508,6 @@ namespace Fizz
             if (closeBtn != null) closeBtn.Left = footer.Width - closeBtn.Width - PagePad;
             status.SetBounds(PagePad, S96(8), Math.Max(10, footer.Width - PagePad - S96(24) - (closeBtn != null ? closeBtn.Width : S96(88)) - S96(16)), S96(36));
             status.AutoEllipsis = true;
-            if (topLine != null) { topLine.Width = w; topLine.BringToFront(); }
             ResumeLayout(false);
         }
 
@@ -508,6 +515,7 @@ namespace Fizz
         {
             base.OnFormClosed(e);
             if (windowIcon != null) { Icon = null; windowIcon.Dispose(); windowIcon = null; }
+            Theme.ClearCanvases(); // the page pictures go with the window: nothing held while Fizz sits in the tray
             // after the controls are gone: the fonts they borrowed
             BeginInvokeDispose(new[] { titleFont, cardTitleFont, semiFont, Font });
         }
@@ -541,21 +549,52 @@ namespace Fizz
                 try
                 {
                     var r = (Native.RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Native.RECT));
-                    Native.SetWindowPos(Handle, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
                     float newDpi = (m.WParam.ToInt64() & 0xFFFF) / 96f;
-                    if (Visible && Math.Abs(newDpi - dpi) > 0.01f)
+                    bool rescale = Visible && Math.Abs(newDpi - dpi) > 0.01f;
+                    if (rescale)
+                    {
+                        // the old controls must not be stretched to the new size and drawn (the choppy, stretched frame
+                        // when crossing to a monitor with another scale): pause drawing and layout until the rebuild
+                        SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero); // WM_SETREDRAW off (Rebuild turns it back on)
+                        SuspendLayout();
+                    }
+                    Native.SetWindowPos(Handle, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+                    if (rescale)
                     {
                         dpi = newDpi;
                         var work = Screen.FromHandle(Handle).WorkingArea;
                         MinimumSize = new Size(Math.Min((int)Math.Round(WindowPlacement.MinW * dpi), work.Width), Math.Min((int)Math.Round(WindowPlacement.MinH * dpi), work.Height));
                         string page = currentPage;
-                        BeginInvoke(new Action(() => Rebuild(page)));
+                        BeginInvoke(new Action(() => { ResumeLayout(false); Rebuild(page); }));
                     }
                 }
                 catch (Exception ex) { Log.Error("Settings.DpiChanged", ex); }
                 return;
             }
             base.WndProc(ref m);
+        }
+
+        /// <summary>
+        /// Keeps a row of colour circles inside its card at every zoom and window width: the gaps shrink first, then the
+        /// circles (never below 20 px at 100%), staying centred on the row. Refits when the card is resized.
+        /// </summary>
+        void FitSwatches(SwatchRow row, MatteCard card, int size, int gap)
+        {
+            int mid = row.Top + row.Height / 2;
+            Action fit = () =>
+            {
+                int avail = card.Width - card.Pad - row.Left;
+                int h = size, gp = gap, n = Math.Max(1, row.Count);
+                if (n * h + (n - 1) * gp > avail) gp = Math.Max(S96(4), (avail - n * h) / Math.Max(1, n - 1));
+                if (n * h + (n - 1) * gp > avail) h = Math.Max(S96(20), (avail - (n - 1) * gp) / n);
+                row.Gap = gp;
+                row.Height = h;
+                row.Top = mid - h / 2;
+                row.Width = row.PreferredWidth;
+                row.Invalidate();
+            };
+            fit();
+            card.Resize += (s, e) => fit();
         }
 
         // ---------- small control factories ----------
@@ -600,8 +639,8 @@ namespace Fizz
 
         TextBox Txt(Control parent, int x, int y, int w)
         {
-            var host = new RoundHost { Bounds = new Rectangle(x, y - S96(2), w, S96(30)), BackColor = Theme.ControlBg };
-            var t = new TextBox { BackColor = Theme.ControlBg, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, Font = Font };
+            var host = new RoundHost { Bounds = new Rectangle(x, y - S96(2), w, S96(30)), BackColor = Theme.Field, Fill = Theme.Field, Edge = Theme.HostEdge, Sunken = true };
+            var t = new TextBox { BackColor = Theme.Field, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, Font = Font };
             t.SetBounds(S96(8), (host.Height - t.PreferredHeight) / 2 + 1, w - S96(16), t.PreferredHeight);
             host.Controls.Add(t);
             host.Click += (s, e) => t.Focus();
@@ -622,7 +661,7 @@ namespace Fizz
             var p = new ScrollPage { Bounds = new Rectangle(0, 0, body.Width, body.Height), BackColor = Theme.Bg, Visible = false, UiScale = k, AutoScrollMargin = new Size(0, S96(24)) };
             body.Controls.Add(p);
             pages[name] = p;
-            Lbl(p, name, S96(24), S96(14), Theme.Text, TitleFont);
+            pageTitles[p] = Lbl(p, name, S96(24), S96(14), Theme.Text, TitleFont);
             return p;
         }
 
@@ -678,13 +717,24 @@ namespace Fizz
         // ---------- card layout: 24px page padding, 16px gaps and card padding, 44px rows ----------
 
         const int MinCardDip = 520;
+        /// <summary>The cards sit in one centred column at most this wide (a wide window doesn't stretch them).</summary>
+        const int MaxColumnDip = 860;
+        readonly Dictionary<ScrollPage, Label> pageTitles = new Dictionary<ScrollPage, Label>();
+
+        /// <summary>The column's width and left edge (unscrolled) for a page <paramref name="w"/> wide.</summary>
+        void Column(int w, out int avail, out int left)
+        {
+            int room = w - 2 * PagePad;
+            avail = Math.Max(S96(MinCardDip), Math.Min(S96(MaxColumnDip), room));
+            left = PagePad + Math.Max(0, (room - avail) / 2);
+        }
         int PagePad { get { return S96(24); } }
         int Gap { get { return S96(16); } }
         int RowH { get { return S96(44); } }
         int PageTop { get { return S96(60); } }
 
         /// <summary>Card width at build time (never below the minimum: a narrower window scrolls sideways instead).</summary>
-        int CardW(ScrollPage p) { return Math.Max(S96(MinCardDip), p.ClientSize.Width - 2 * PagePad); }
+        int CardW(ScrollPage p) { int a, l; Column(p.ClientSize.Width, out a, out l); return a; }
 
         /// <summary>Width that wrapped text gets inside a card: fits the narrowest card, so it never clips.</summary>
         int MinTextW(MatteCard c) { return S96(MinCardDip) - 2 * c.Pad; }
@@ -762,8 +812,11 @@ namespace Fizz
         {
             Action<int> lay = w =>
             {
-                int avail = Math.Max(S96(MinCardDip), w - 2 * PagePad);
-                int x = PagePad + p.AutoScrollPosition.X, y = top + p.AutoScrollPosition.Y;
+                int avail, left;
+                Column(w, out avail, out left);
+                int x = left + p.AutoScrollPosition.X, y = top + p.AutoScrollPosition.Y;
+                Label title;
+                if (pageTitles.TryGetValue(p, out title)) title.Left = x;
                 foreach (var row in rows)
                 {
                     int n = row.Length;
@@ -864,7 +917,7 @@ namespace Fizz
             y += RowH;
             statCard.Dividers.Add(y + S96(2));
             y += S96(10);
-            thrPanel = new Panel { Bounds = new Rectangle(statCard.Pad, y, cw - 2 * statCard.Pad, S96(150)), BackColor = Theme.Card, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            thrPanel = new SPanel { Bounds = new Rectangle(statCard.Pad, y, cw - 2 * statCard.Pad, S96(150)), BackColor = Theme.Card, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             statCard.Controls.Add(thrPanel);
             colorsOn = Chk(thrPanel, "Color by value", 0, S96(8), (s, e) => SaveThreshold());
             int ny = S96(44), nl = ny + (S96(30) - Font.Height) / 2;
@@ -1003,7 +1056,7 @@ namespace Fizz
 
         Form DialogForm(string title)
         {
-            var f = new Form
+            var f = new GlassForm
             {
                 Text = title, BackColor = Theme.Bg, ForeColor = Theme.Text, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
                 ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(S96(DialogDip), S96(140)), Font = Font, AutoScaleMode = AutoScaleMode.None
@@ -1131,7 +1184,7 @@ namespace Fizz
             y += RowH;
             RowLabel(styleCard, "Accent", styleCard.Pad, y);
             accentRow = new SwatchRow { Gap = S96(8), Location = new Point(lx - S96(2), y + (RowH - S96(28)) / 2), Height = S96(28), BackColor = Theme.Card };
-            accentRow.Width = accentRow.PreferredWidth;
+            FitSwatches(accentRow, styleCard, S96(28), S96(8));
             accentRow.Picked += (s, e) => { EditingPreset.Accent = Theme.Hex(accentRow.Value); Changed(); };
             styleCard.Controls.Add(accentRow);
             Finish(styleCard, y + RowH);
@@ -1210,7 +1263,7 @@ namespace Fizz
             gameList.SelectedIndexChanged += (s, e) => LoadGameDetails();
             gameList.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveGame(); };
 
-            var details = new Panel { BackColor = Theme.Card };
+            var details = new SPanel { BackColor = Theme.Card };
             rules.Controls.Add(details);
             gameHide = Chk(details, "Hide overlay in this game", 0, S96(6), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Hide = gameHide.Checked; Changed(); gameList.Invalidate(); } });
             gameSummary = Chk(details, "Summary when it closes", 0, S96(40), (s, e) => { var g = gameList.SelectedItem as GameRule; if (g != null) { g.Summary = gameSummary.Checked; Changed(); gameList.Invalidate(); } });
@@ -1453,10 +1506,11 @@ namespace Fizz
             p.Relayout = w =>
             {
                 flow(w);
-                int avail = Math.Max(S96(MinCardDip), w - 2 * PagePad);
+                int avail, left;
+                Column(w, out avail, out left);
                 int top = track.Bottom - p.AutoScrollPosition.Y + S96(4); // unscrolled
                 int h = Math.Max(S96(440), p.ClientSize.Height - top - S96(8));
-                sessions.SetBounds(PagePad - S96(16) + p.AutoScrollPosition.X, top + p.AutoScrollPosition.Y, avail + S96(32), h);
+                sessions.SetBounds(left - S96(16) + p.AutoScrollPosition.X, top + p.AutoScrollPosition.Y, avail + S96(32), h);
             };
             p.Relayout(p.ClientSize.Width);
         }
@@ -1574,7 +1628,7 @@ namespace Fizz
             y = feel.ContentTop - S96(6);
             RowLabel(feel, "Accent", feel.Pad, y);
             appAccentRow = new SwatchRow { Gap = S96(8), Location = new Point(lx - S96(2), y + (RowH - S96(30)) / 2), Height = S96(30), BackColor = Theme.Card };
-            appAccentRow.Width = appAccentRow.PreferredWidth;
+            FitSwatches(appAccentRow, feel, S96(30), S96(8));
             appAccentRow.Value = Theme.Accent;
             appAccentRow.Picked += (s, e) => { var c = appAccentRow.Value; BeginInvoke(new Action(() => app.AppAccentChanged(c, currentPage, Location))); };
             feel.Controls.Add(appAccentRow);
@@ -2024,7 +2078,7 @@ namespace Fizz
     }
 
     /// <summary>Lists every temperature sensor with live values so a wrong default can be overridden.</summary>
-    internal sealed class SensorPickerForm : Form
+    internal sealed class SensorPickerForm : GlassForm
     {
         readonly FizzApp app;
         readonly DarkList list;
@@ -2046,7 +2100,7 @@ namespace Fizz
             StartPosition = FormStartPosition.CenterParent;
             int pad = S96(20), w = S96(640) - 2 * pad;
             const string intro = "Temperature sensors (live). Pick one if a default reads wrong. Picking a GPU sensor also makes that GPU the source for GPU load, clock, power and VRAM.";
-            var introL = new Label { Text = intro, AutoSize = false, ForeColor = Theme.Sub, BackColor = Theme.Bg, UseMnemonic = false };
+            var introL = new Label { Text = intro, AutoSize = false, ForeColor = Theme.Sub, BackColor = Color.Transparent, UseMnemonic = false };
             introL.Bounds = new Rectangle(pad, S96(16), w, TextRenderer.MeasureText(intro, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + S96(2));
             Controls.Add(introL);
             var host = new ListHost(new DarkList(S96(32)) { Font = Font }, k) { Bounds = new Rectangle(pad, introL.Bottom + S96(12), w, S96(32) * 8 + S96(8)) };

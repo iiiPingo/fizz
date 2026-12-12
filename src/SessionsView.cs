@@ -221,7 +221,7 @@ namespace Fizz
         {
             var g = e.Graphics;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, ClientRectangle);
+            Theme.Back(g, this);
             var r = detail.Record;
             int x = detail.Left, y = S(16);
             if (r == null) return;
@@ -721,9 +721,9 @@ namespace Fizz
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             var all = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            using (var b = new SolidBrush(Parent != null ? Parent.BackColor : Theme.Bg)) g.FillRectangle(b, ClientRectangle);
-            Surface.Card(g, all, S(10), Theme.Card);
-            Ui.Stroke(g, all, Theme.Border, S(10));
+            Theme.BehindControl(g, this);
+            Ui.Fill(g, all, Theme.Card, S(10));
+            Theme.Lit(g, all, S(10));
             if (items.Count == 0)
             {
                 Draw.Text(g, "No sessions", view.FBody, Theme.Dim, new RectangleF(S(14), S(14), Width - S(28), S(20)));
@@ -965,7 +965,7 @@ namespace Fizz
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, ClientRectangle);
+            Theme.Back(g, this);
             if (record == null)
             {
                 string hint = view.HasRecords ? "Pick a session on the left." : view.EmptyHint;

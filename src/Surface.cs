@@ -85,7 +85,7 @@ namespace Fizz
                 {
                     using (var tmp = Icon.FromHandle(h)) return (Icon)tmp.Clone();
                 }
-                finally { Native.DestroyIcon(h); }
+                finally { try { Native.DestroyIcon(h); } catch (EntryPointNotFoundException) { } } // Mono render harness has no user32
             }
         }
 

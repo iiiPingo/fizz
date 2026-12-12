@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace Fizz
@@ -9,7 +10,7 @@ namespace Fizz
     /// One settings page: scrolls when the window is smaller than its content (dark native scrollbar), glides on the
     /// wheel with the same spring as the lists, and re-lays its cards out when the window is resized.
     /// </summary>
-    internal sealed class ScrollPage : Panel
+    internal sealed class ScrollPage : SPanel
     {
         SpringFloat glide;
         /// <summary>Called with the usable width whenever the page is resized (cards stretch to fit).</summary>
@@ -125,22 +126,24 @@ namespace Fizz
             Ui.ParentBg(g, this);
             var st = Ui.Smooth(g);
             var r = Ui.StrokeRect(Width, Height);
-            Surface.Card(g, r, Radius, Theme.Card, Theme.Hairline.IsEmpty ? Theme.Border : Theme.Hairline);
+            // glass over the page's gradient, with a lit top edge (the premium look)
+            Ui.Fill(g, r, Theme.Card, Radius);
+            Theme.Lit(g, r, Radius);
             g.Restore(st);
             if (Dividers.Count > 0)
             {
-                using (var pen = new Pen(Theme.Hairline.IsEmpty ? Theme.Border : Theme.Hairline))
+                using (var pen = new Pen(Theme.Hairline))
                     foreach (int y in Dividers) g.DrawLine(pen, Pad, y, Width - Pad, y);
             }
             if (!string.IsNullOrEmpty(Title))
             {
                 var f = TitleFont ?? Font;
-                TextRenderer.DrawText(g, Title, f, new Rectangle(Pad, Pad, Width - 2 * Pad, f.Height), Theme.Text, Theme.Card,
+                TextRenderer.DrawText(g, Title, f, new Rectangle(Pad, Pad, Width - 2 * Pad, f.Height), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 if (!string.IsNullOrEmpty(Subtitle))
                 {
                     var sf = SubFont ?? Font;
-                    TextRenderer.DrawText(g, Subtitle, sf, new Rectangle(Pad, Pad + f.Height + S(4), Width - 2 * Pad, sf.Height), Theme.Sub, Theme.Card,
+                    TextRenderer.DrawText(g, Subtitle, sf, new Rectangle(Pad, Pad + f.Height + S(4), Width - 2 * Pad, sf.Height), Theme.Sub,
                         TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 }
             }
@@ -196,25 +199,30 @@ namespace Fizz
             var outer = Ui.StrokeRect(Width, Height);
             Color edge = Selected ? Theme.Accent : Theme.Mix(Theme.Border, Theme.EdgeHover, hot.Value);
             Ui.Fill(g, outer, Theme.Mix(Theme.ControlBg, Theme.ControlHover, Selected ? 0f : hot.Value * 0.6f), S(10));
+            if (Selected) Theme.Halo(g, outer, S(10), Theme.Accent, S(5), 70);
             Ui.Stroke(g, outer, edge, S(10), Selected ? 2f : 1f);
 
             // the mini window: side menu, a card with two text lines, an accent switch
             var win = new RectangleF(S(10) + 0.5f, S(10) + 0.5f, Width - S(20) - 1, Height - labelH - S(14));
             if (win.Width > 4 && win.Height > 4)
             {
-                Ui.Fill(g, win, pal.Bg, S(6));
-                Ui.Stroke(g, win, pal.Mode == ThemeMode.Light ? pal.Border : pal.Hairline, S(6));
+                // that theme's own gradient page, shaded side menu and glass card (solid colours: this is another palette)
+                using (var path = Ui.Round(win, S(6)))
+                using (var b = new LinearGradientBrush(new RectangleF(win.X, win.Y - 1, win.Width, win.Height + 2), pal.CanvasTop, pal.CanvasBottom, 90f))
+                    g.FillPath(b, path);
+                Ui.Stroke(g, win, Palette.Over(pal.CanvasTop, pal.Hairline), S(6));
                 var nav = new RectangleF(win.X + 1, win.Y + 1, win.Width * 0.24f, win.Height - 2);
-                using (var b = new SolidBrush(pal.Nav)) g.FillRectangle(b, nav.X + S(2), nav.Y + S(2), nav.Width - S(2), nav.Height - S(4));
+                using (var b = new SolidBrush(pal.NavShade)) g.FillRectangle(b, nav.X + S(2), nav.Y + S(2), nav.Width - S(2), nav.Height - S(4));
                 var card = new RectangleF(nav.Right + S(8), win.Y + S(8), win.Right - nav.Right - S(16), win.Height - S(16));
                 if (card.Width > 8 && card.Height > 8)
                 {
-                    Ui.Fill(g, card, pal.Card, S(4));
+                    Ui.Fill(g, card, Palette.Over(pal.Bg, pal.GCard), S(4));
+                    Ui.Stroke(g, card, Palette.Over(pal.Bg, pal.Hairline), S(4));
                     float lh = Math.Max(2f, S(4));
                     Ui.Fill(g, new RectangleF(card.X + S(8), card.Y + S(8), card.Width * 0.55f, lh), pal.Text, lh / 2);
                     Ui.Fill(g, new RectangleF(card.X + S(8), card.Y + S(8) + lh * 2.2f, card.Width * 0.38f, lh), pal.Sub, lh / 2);
                     float th = S(10), tw = S(18);
-                    Ui.Fill(g, new RectangleF(card.Right - tw - S(8), card.Bottom - th - S(8), tw, th), Theme.Accent, th / 2);
+                    Theme.AccentFill(g, new RectangleF(card.Right - tw - S(8), card.Bottom - th - S(8), tw, th), th / 2);
                 }
             }
             g.Restore(st);

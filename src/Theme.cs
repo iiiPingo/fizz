@@ -9,9 +9,10 @@ namespace Fizz
 
     /// <summary>
     /// The settings window and tray menu colours: OLED (default), Dark or Light, picked on the Appearance page
-    /// (saved as "Theme" in settings.json). Flat matte surfaces, no gradients. The overlay keeps its own look.
+    /// (saved as "Theme" in settings.json). The premium look: a gradient page with glass surfaces (see Premium.cs).
+    /// The overlay keeps its own minimal look.
     /// </summary>
-    internal static class Theme
+    internal static partial class Theme
     {
         static Palette p = Palette.Oled;
         public static Palette P { get { return p; } }
@@ -42,7 +43,9 @@ namespace Fizz
         public static Color Warn { get { return p.Warn; } }
         public static Color Red { get { return p.Red; } }
         public static Color Hairline { get { return p.Hairline; } } // empty on Dark
-        public static Color TopRim { get { return p.TopRim; } }     // Light: the bright 1px rim along the top of raised cards
+        public static Color TopRim { get { return p.TopRim; } }
+        public static Color Field { get { return p.Field; } }       // native text boxes and lists: a solid sunken well
+        public static Color FieldHover { get { return p.FieldHover; } }     // Light: the bright 1px rim along the top of raised cards
 
         /// <summary>Fizz Pink, the default app accent.</summary>
         public static readonly Color DefaultAccent = Color.FromArgb(255, 92, 158);
@@ -70,8 +73,14 @@ namespace Fizz
 
         public static string ModeName(ThemeMode m) { return m == ThemeMode.Oled ? "OLED" : m == ThemeMode.Light ? "Light" : "Dark"; }
 
+        /// <summary>
+        /// Blends two colours. Two solid colours give a solid one (as before). A surface stand-in (Card, ControlBg...) blends
+        /// as its glass, and the page itself (Bg, Nav) as clear glass, so a hover that eases from rest to hover stays see-through.
+        /// </summary>
         public static Color Mix(Color a, Color b, float t)
         {
+            if (IsGlassy(a) || IsGlassy(b)) return MixA(MixGlass(a), MixGlass(b), t);
+            if (a.A != 255 || b.A != 255) return MixA(a, b, t);
             return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
         }
 
@@ -177,47 +186,93 @@ namespace Fizz
         }
     }
 
-    /// <summary>One theme's colours (Fizz 2.0 matte tokens): OLED (default, pure black), Dark and Light (warm sand).</summary>
+    /// <summary>
+    /// One theme's colours. The premium look (same family look as Refill): the page is a deep gradient lit by the accent;
+    /// cards, buttons and pills are panes of glass over it (the G* colours are see-through, drawn by Ui.Fill through
+    /// Theme.Glass). Bg, Card, ControlBg and the rest stay as solid stand-ins, each a different value, so a control's
+    /// BackColor says which surface it sits on and Theme.Backdrop paints that surface behind it. Lines (Border, Hairline,
+    /// Edge...) are see-through too, so they sit right on any glass. Field is solid: native text boxes and lists can't be
+    /// see-through, so they sit in a sunken solid well instead.
+    /// </summary>
     internal sealed class Palette
     {
         public ThemeMode Mode;
         public Color Bg, Panel, Card, CardHover, ControlBg, ControlHover, Hover, Selected, Border, Text, Sub, Dim, Nav, NavSelected, NavHover,
             Edge, EdgeHover, HostEdge, NumEdge, NumDivider, Thumb, Warn, Red, Hairline, TopRim;
+        // the gradient: top and bottom of the page, how strongly the accent glows top right (A) and its partner colour bottom
+        // left (B), the grain that stops dark tones banding, the side menu's shade, the lit edge of raised glass, the sunken well
+        public Color CanvasTop, CanvasBottom, NavShade, LitTop, LitBottom, Well, Field, FieldHover;
+        public int GlowA, GlowB, Grain;
+        // see-through fills for the surface stand-ins (same names as the solid ones)
+        public Color GCard, GCardHover, GControl, GControlHover, GHover, GSelected, GNavSelected, GNavHover;
 
         static Color H(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
+        static Color G(int v) { return Color.FromArgb(255, v, v, v); }
+        static Color W(int a) { return Color.FromArgb(a, 255, 255, 255); }
+        static Color K(int a) { return Color.FromArgb(a, 0, 0, 0); }
 
-        // OLED: pure black canvas and side menu, #111114 cards, #18181D controls, #23232A borders
-        public static readonly Palette Oled = new Palette
+        /// <summary>A see-through colour laid over a solid one.</summary>
+        public static Color Over(Color under, Color over)
         {
-            Mode = ThemeMode.Oled,
-            Bg = H(0x000000), Nav = H(0x000000), Panel = H(0x111114), Card = H(0x111114), CardHover = H(0x19191E),
-            ControlBg = H(0x18181D), ControlHover = H(0x23232A), Hover = H(0x23232A), Selected = H(0x2C2C34), Border = H(0x23232A),
-            Text = H(0xF2F2F2), Sub = H(0x9A9AA4), Dim = H(0x686872), NavSelected = H(0x141418), NavHover = H(0x0C0C0F),
-            Edge = H(0x23232A), EdgeHover = H(0x34343D), HostEdge = H(0x23232A), NumEdge = H(0x2C2C34), NumDivider = H(0x23232A), Thumb = H(0x3A3A42),
-            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = H(0x1C1C22), TopRim = Color.Empty,
-        };
+            float a = over.A / 255f;
+            return Color.FromArgb(255, (int)Math.Round(under.R + (over.R - under.R) * a), (int)Math.Round(under.G + (over.G - under.G) * a), (int)Math.Round(under.B + (over.B - under.B) * a));
+        }
 
-        // Dark: #1C1C1F canvas, #161619 side menu, #242429 cards, #2B2B31 controls, #34343C borders
+        // the solid stand-ins follow from the glass, each one a different value (worked out here without Theme, which may not be ready)
+        Palette Done()
+        {
+            Bg = Color.FromArgb(255, (int)(CanvasTop.R + (CanvasBottom.R - CanvasTop.R) * 0.45f), (int)(CanvasTop.G + (CanvasBottom.G - CanvasTop.G) * 0.45f), (int)(CanvasTop.B + (CanvasBottom.B - CanvasTop.B) * 0.45f));
+            var used = new System.Collections.Generic.HashSet<int> { Bg.ToArgb(), Field.ToArgb(), FieldHover.ToArgb(), Panel.ToArgb(), Text.ToArgb(), Sub.ToArgb(), Dim.ToArgb() };
+            Func<Color, Color> key = glass =>
+            {
+                var c = Over(Bg, glass);
+                while (!used.Add(c.ToArgb())) c = Color.FromArgb(255, c.R < 255 ? c.R + 1 : c.R - 1, c.G, c.B);
+                return c;
+            };
+            Nav = key(NavShade);
+            Card = key(GCard); CardHover = key(GCardHover); ControlBg = key(GControl); ControlHover = key(GControlHover);
+            Hover = key(GHover); Selected = key(GSelected); NavSelected = key(GNavSelected); NavHover = key(GNavHover);
+            return this;
+        }
+
+        // Dark: a deep violet-black gradient, glass cards
         public static readonly Palette Dark = new Palette
         {
             Mode = ThemeMode.Dark,
-            Bg = H(0x1C1C1F), Nav = H(0x161619), Panel = H(0x242429), Card = H(0x242429), CardHover = H(0x2A2A30),
-            ControlBg = H(0x2B2B31), ControlHover = H(0x34343C), Hover = H(0x34343C), Selected = H(0x3C3C45), Border = H(0x34343C),
-            Text = H(0xF2F2F2), Sub = H(0xA6A6AE), Dim = H(0x74747C), NavSelected = H(0x242429), NavHover = H(0x1E1E22),
-            Edge = H(0x34343C), EdgeHover = H(0x45454E), HostEdge = H(0x34343C), NumEdge = H(0x3C3C45), NumDivider = H(0x34343C), Thumb = H(0x55555E),
-            Warn = Color.FromArgb(255, 184, 0), Red = Color.FromArgb(255, 82, 82), Hairline = H(0x26262B), TopRim = Color.Empty,
-        };
+            CanvasTop = H(0x1E1C27), CanvasBottom = H(0x0E0D13), GlowA = 46, GlowB = 30, Grain = 5,
+            NavShade = K(80), LitTop = W(34), LitBottom = W(7), Well = K(70),
+            GCard = W(13), GCardHover = W(19), GControl = W(17), GControlHover = W(28), GHover = W(24), GSelected = W(34), GNavSelected = W(20), GNavHover = W(10),
+            Field = H(0x121118), FieldHover = H(0x18171F), Panel = H(0x1F1E27),
+            Border = W(30), Edge = W(30), EdgeHover = W(52), HostEdge = W(26), NumEdge = W(36), NumDivider = W(22), Hairline = W(17), Thumb = W(70),
+            Text = H(0xF5F4F8), Sub = H(0xC6C4D0), Dim = H(0x9C9AA8),
+            Warn = Color.FromArgb(255, 196, 64), Red = Color.FromArgb(255, 150, 146), TopRim = Color.Empty,
+        }.Done();
 
-        // Light (warm sand): #EAE5DC canvas, #E2DCD1 side menu, #F4F0E8 cards, #1E1B18 / #6B6359 text
+        // OLED (default): still pure black, with a faint glow of the accent and near-black glass
+        public static readonly Palette Oled = new Palette
+        {
+            Mode = ThemeMode.Oled,
+            CanvasTop = H(0x000000), CanvasBottom = H(0x000000), GlowA = 28, GlowB = 16, Grain = 3,
+            NavShade = K(0), LitTop = W(30), LitBottom = W(9), Well = W(6),
+            GCard = W(10), GCardHover = W(15), GControl = W(14), GControlHover = W(26), GHover = W(22), GSelected = W(30), GNavSelected = W(16), GNavHover = W(8),
+            Field = H(0x0B0B0E), FieldHover = H(0x111115), Panel = H(0x111114),
+            Border = W(32), Edge = W(32), EdgeHover = W(56), HostEdge = W(28), NumEdge = W(38), NumDivider = W(24), Hairline = W(22), Thumb = W(76),
+            Text = G(242), Sub = G(178), Dim = G(140),
+            Warn = Color.FromArgb(255, 196, 64), Red = Color.FromArgb(255, 120, 116), TopRim = Color.Empty,
+        }.Done();
+
+        // Light (warm sand, as before): a soft sand gradient, frosted white glass
         public static readonly Palette Light = new Palette
         {
             Mode = ThemeMode.Light,
-            Bg = H(0xEAE5DC), Nav = H(0xE2DCD1), Panel = H(0xF4F0E8), Card = H(0xF4F0E8), CardHover = H(0xF7F4EE),
-            ControlBg = H(0xFBF8F3), ControlHover = H(0xEFEAE0), Hover = H(0xEFEAE0), Selected = H(0xE2DBCE), Border = H(0xD6CFC3),
-            Text = H(0x1E1B18), Sub = H(0x6B6359), Dim = H(0x8F867A), NavSelected = H(0xF4F0E8), NavHover = H(0xE8E2D8),
-            Edge = H(0xD6CFC3), EdgeHover = H(0xC2B9AB), HostEdge = H(0xD6CFC3), NumEdge = H(0xC9C1B4), NumDivider = H(0xDDD6CA), Thumb = H(0xB3AA9C),
-            Warn = H(0x9D5D00), Red = H(0xC42B1C), Hairline = H(0xD6CFC3), TopRim = Color.Empty,
-        };
+            CanvasTop = H(0xF6F2EA), CanvasBottom = H(0xE4DED2), GlowA = 56, GlowB = 36, Grain = 4,
+            NavShade = W(110), LitTop = W(255), LitBottom = K(24), Well = K(12),
+            GCard = W(190), GCardHover = W(225), GControl = W(150), GControlHover = K(14), GHover = K(12), GSelected = K(22), GNavSelected = W(220), GNavHover = K(9),
+            Field = H(0xFFFDF9), FieldHover = H(0xFBF8F2), Panel = H(0xF7F4EE),
+            Border = K(30), Edge = K(32), EdgeHover = K(56), HostEdge = K(30), NumEdge = K(40), NumDivider = K(24), Hairline = K(22), Thumb = K(80),
+            Text = H(0x1E1B18), Sub = H(0x5A534A), Dim = H(0x736A5F),
+            Warn = H(0x9D5D00), Red = H(0xB3261E), TopRim = Color.Empty,
+        }.Done();
 
         public static Palette For(ThemeMode m) { return m == ThemeMode.Dark ? Dark : m == ThemeMode.Light ? Light : Oled; }
     }
@@ -229,7 +284,7 @@ namespace Fizz
     /// </summary>
     internal static class AppFonts
     {
-        public static readonly FontFamily Regular, SemiBold;
+        public static FontFamily Regular, SemiBold;
         // one collection per file, so each weight is found by its file, not by a family name that differs between systems
         static readonly System.Drawing.Text.PrivateFontCollection[] pfc = { new System.Drawing.Text.PrivateFontCollection(), new System.Drawing.Text.PrivateFontCollection() };
 
@@ -267,6 +322,12 @@ namespace Fizz
                 SemiBold = pfc[1].Families[0];
             }
             catch (Exception ex) { Regular = SemiBold = null; Log.Error("Outfit font", ex); }
+        }
+
+        /// <summary>Render harness only (Mono can't draw memory fonts in controls): the installed Outfit instead.</summary>
+        internal static void UseInstalled(string regular, string semiBold)
+        {
+            try { Regular = new FontFamily(regular); SemiBold = new FontFamily(semiBold); } catch { }
         }
     }
 
@@ -364,7 +425,7 @@ namespace Fizz
             try
             {
                 int round = 2; DwmSetWindowAttribute(ts.Handle, 33, ref round, 4);   // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND
-                int border = Theme.ColorRef(Theme.Border); DwmSetWindowAttribute(ts.Handle, 34, ref border, 4); // DWMWA_BORDER_COLOR
+                int border = Theme.ColorRef(Palette.Over(Theme.Panel, Theme.Border)); DwmSetWindowAttribute(ts.Handle, 34, ref border, 4); // DWMWA_BORDER_COLOR
             }
             catch { }
         }

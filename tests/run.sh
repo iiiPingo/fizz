@@ -14,6 +14,6 @@ mcs -target:exe -platform:x64 -main:Fizz.Tests.T -nostdlib -noconfig -langversio
   -r:$API/mscorlib.dll -r:$API/System.dll -r:$API/System.Core.dll -r:$API/System.Drawing.dll -r:$API/System.Windows.Forms.dll \
   -r:$API/System.Runtime.Serialization.dll -r:$API/System.Xml.dll -r:$API/Facades/System.Runtime.dll -r:$API/System.IO.Compression.dll \
   -r:$LIB/LibreHardwareMonitorLib.dll \
-  src/*.cs tests/Tests.cs $(ls tests/FizzTests/*.cs 2>/dev/null)
+  src/*.cs tests/Tests.cs tests/Render.cs $(ls tests/FizzTests/*.cs 2>/dev/null)
 cp $LIB/*.dll tests/out/
 mono tests/out/FizzTests.exe "$@"

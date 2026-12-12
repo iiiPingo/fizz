@@ -85,12 +85,11 @@ namespace Fizz.Tests
         static void Themes()
         {
             Theme.SetMode(ThemeMode.Oled);
-            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Card == Color.FromArgb(0x11, 0x11, 0x14) && Theme.CardHover == Color.FromArgb(0x19, 0x19, 0x1E)
-               && Theme.ControlBg == Color.FromArgb(0x18, 0x18, 0x1D) && Theme.ControlHover == Color.FromArgb(0x23, 0x23, 0x2A)
-               && Theme.Border == Color.FromArgb(0x23, 0x23, 0x2A) && Theme.Text == Color.FromArgb(0xF2, 0xF2, 0xF2)
-               && Theme.Sub == Color.FromArgb(0x9A, 0x9A, 0xA4) && Theme.Dim == Color.FromArgb(0x68, 0x68, 0x72), "OLED matte tokens");
+            Ok(Theme.Bg.ToArgb() == Color.Black.ToArgb() && Theme.Glass(Theme.Card).A < Theme.Glass(Theme.CardHover).A
+               && Theme.Glass(Theme.ControlBg).A < Theme.Glass(Theme.ControlHover).A && Theme.Text.A == 255 && Theme.Sub.A == 255 && Theme.Dim.A == 255
+               && Theme.Text.R > Theme.Sub.R && Theme.Sub.R > Theme.Dim.R, "OLED glass tokens (hover brighter, text solid)");
             Theme.SetMode(ThemeMode.Light);
-            Ok(Theme.Hover == Color.FromArgb(0xEF, 0xEA, 0xE0) && !Theme.Hairline.IsEmpty, "Light hover + hairline");
+            Ok(Theme.Glass(Theme.Hover).A > 0 && Theme.Glass(Theme.Hover).A < 255 && !Theme.Hairline.IsEmpty, "Light hover + hairline");
             Theme.SetMode(ThemeMode.Dark);
             Ok(!Theme.Hairline.IsEmpty && Theme.TopRim.IsEmpty, "Dark: a subtle hairline, no rim");
 
