@@ -2,6 +2,12 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.1.1
+------------
+  - Fizz can now share its CPU and GPU temperature and load readings with other local apps on
+    your PC, read-only, and only while it is sampling. Nothing is shared when the overlay is
+    off, and nothing leaves your PC. Fizz itself behaves the same with or without a reader.
+
 NEW IN 2.1.0
 ------------
   - New look for the settings window and dialogs: a darker gradient background, soft cards and

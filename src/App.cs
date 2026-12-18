@@ -91,6 +91,7 @@ namespace Fizz
         volatile int needFlags, sampleMs = 500;
         volatile bool samplerActive, pmWanted, gameInFrontFlag, sessionActiveFlag, reopenRequested;
         volatile string csvPath;
+        readonly SharedReadings shared = new SharedReadings();   // temperature readings shared read-only, written only while sampling
         volatile object pendingPicks;
         public volatile bool CatalogWanted;
 
@@ -1048,6 +1049,7 @@ namespace Fizz
                         work.CopyFrom(blank); // stale values never linger: anything not read this round shows "--"
                         Sensors.Sample(work, need);
                         if ((need & Need.Cpu) != 0 && PawnIo && Elevated) CpuTempMissing = float.IsNaN(work.CpuTemp);
+                        if ((need & (Need.Cpu | Need.Gpu)) != 0) shared.Publish(work.CpuTemp, work.GpuTemp, work.CpuLoad, work.GpuLoad);
                         var fr = Frames.Compute(Stopwatch.GetTimestamp());
                         work.Fps = fr.Fps; work.Low1 = fr.Low1; work.Low01 = fr.Low01; work.FrameTime = fr.FrameTime; work.PresentMode = fr.Mode;
                         if (sessionActiveFlag) Frames.AddSessionTemps(work.GpuTemp, work.CpuTemp);
@@ -1421,6 +1423,7 @@ namespace Fizz
                 sampler.Join(3000);
                 PresentMon.Dispose();
                 Sensors.Dispose();
+                shared.Dispose();
                 hub.Dispose();
                 if (themeListener != null) themeListener.Dispose();
                 tray.Dispose();

@@ -7,7 +7,7 @@ using System.Windows.Forms;
 namespace Fizz
 {
     /// <summary>
-    /// The settings window's collapsible side menu ("Tonic" style): 168 px wide with icons and names, or 52 px with icons
+    /// The settings window's collapsible side menu: 168 px wide with icons and names, or 52 px with icons
     /// only (both scaled by DPI). The width eases over 180 ms, the active pill glides on a spring with a 3 px accent bar,
     /// a plain Fizz glyph at the top toggles it, and the version sits centred at the bottom.
     /// </summary>
