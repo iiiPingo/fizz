@@ -485,7 +485,8 @@ namespace Fizz.Tests
             sw.Stop();
             double nsPerLine = sw.Elapsed.TotalMilliseconds * 1e6 / N;
             Console.WriteLine("  parse+add: " + nsPerLine.ToString("0") + " ns per frame line; at 240 fps that's " + (nsPerLine * 240 / 1e7).ToString("0.000") + "% of one core");
-            Ok(GC.CollectionCount(0) == gc0, "no garbage per frame line (gen0 GCs: " + (GC.CollectionCount(0) - gc0) + ")");
+            // one stray collection can come from the host; per-line garbage over 2M lines would cause hundreds
+            Ok(GC.CollectionCount(0) - gc0 <= 1, "no garbage per frame line (gen0 GCs: " + (GC.CollectionCount(0) - gc0) + ")");
             Ok(nsPerLine < 5000, "parse fast enough");
 
             gc0 = GC.CollectionCount(0);
