@@ -31,6 +31,7 @@ namespace Fizz.Tests
                 NewSettingsOff();
                 Store(Path.Combine(root, "store"));
                 Recorder(Path.Combine(root, "rec"));
+                Benchmarks(Path.Combine(root, "bench"));
                 Export(Path.Combine(root, "export"));
                 Versions();
                 Release();
@@ -223,6 +224,43 @@ namespace Fizz.Tests
             Ok(store.Delete("s29") && store.Load("s29") == null && !store.Delete("s29"), "delete one");
             int before = changed;
             Ok(store.ClearAll() == 24 && store.List().Count == 0 && changed > before, "clear all (and the page is told)");
+        }
+
+        static void Benchmarks(string dir)
+        {
+            var store = new SessionStore(dir);
+            var bench = new SessionRecorder(store) { SaveInBackground = false };
+            var t0 = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+            Func<DateTime, int, float, SessionRecord> run = (start, seconds, ms) =>
+            {
+                bench.StartRun(start, "game.exe");
+                for (int s = 1; s <= seconds; s++)
+                {
+                    for (int f = 0; f < 20; f++) bench.AddFrame(ms);
+                    bench.TickRun(start.AddSeconds(s));
+                }
+                return bench.StopRun(start.AddSeconds(seconds));
+            };
+
+            Ok(bench.StopRun(t0) == null, "stop with nothing running");
+            Ok(run(t0, 3, 10) == null && store.List().Count == 0 && !bench.Recording, "a run under 5 s is not saved");
+            var a = run(t0.AddMinutes(1), 10, 10);
+            var b = run(t0.AddMinutes(2), 10, 8);
+            Ok(a != null && a.Benchmark && a.Finished && a.DurationS == 10 && a.Summary.Frames == 200 && Near(a.Summary.AvgFps, 100, 0.5f), "a run records from the first second");
+            Ok(store.Load(b.Id).Benchmark && a.Id != b.Id && b.Id.EndsWith("-bench"), "saved and marked as a benchmark");
+
+            var all = store.List();
+            Ok(SessionStore.PreviousBenchmark(all, b).Id == a.Id && SessionStore.PreviousBenchmark(all, a) == null, "compares with the run before");
+            var res = FizzApp.BenchmarkResult(b, a);
+            Ok(res.Length == 3 && res[0] == "125 avg" && res[2] == "+25 vs last", "result line");
+            Ok(FizzApp.BenchmarkResult(a, null).Length == 2, "first run has nothing to compare with");
+
+            for (int i = 0; i < 30; i++) store.Save(Rec("s" + i.ToString("00"), "game.exe", t0.AddHours(i + 1), 60));
+            store.Prune();
+            Ok(store.List().Count == SessionStore.Keep + 2 && store.Load(a.Id) != null, "everyday sessions don't push benchmarks out");
+
+            Ok(FizzSettings.FromJson("{}").HotkeyBenchmark == "Ctrl+Alt+B", "benchmark shortcut default");
+            Ok(FizzSettings.FromJson("{\"HotkeyPreset\":\"Ctrl+Alt+B\"}").HotkeyBenchmark == "None", "doesn't take a shortcut you already use");
         }
 
         static void Recorder(string dir)

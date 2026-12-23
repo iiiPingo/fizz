@@ -179,6 +179,7 @@ namespace Fizz
         [DataMember(Name = "trackingdefault", Order = 40)] public bool TrackingDefaultApplied;
         [DataMember(Name = "showincapture", Order = 42)] public bool ShowInCapture = true; // let screen shares and recordings see the overlay (off: hidden from them). On by default (2.0.4)
         [DataMember(Name = "capturedefault", Order = 43)] public bool CaptureDefaultApplied; // 2.0.4 re-release turned ShowInCapture on once
+        [DataMember(Order = 44)] public string HotkeyBenchmark = "Ctrl+Alt+B"; // start / stop a benchmark run
         [DataMember(Name = "minimaldefault", Order = 41)] public bool MinimalDefaultApplied; // 2.0.3: the new Minimal look was offered once
 
         [OnDeserializing]
@@ -199,6 +200,7 @@ namespace Fizz
             Presets = new List<Preset>(); Thresholds = new List<ThresholdSetting>(); Games = new List<GameRule>();
             NotGames = new List<string>(); CpuTempSensor = new SensorPick(); GpuTempSensor = new SensorPick();
             StartWithWindows = true; SampleMs = 500; HotkeyToggle = "Ctrl+Alt+F"; HotkeyLayout = "Ctrl+Alt+L"; HotkeyPreset = "Ctrl+Alt+P";
+            HotkeyBenchmark = null; // Repair picks the default, unless another action already uses it
             SessionSummary = true; Screen = "Active"; PinInWindow = true;
         }
 
@@ -406,6 +408,13 @@ namespace Fizz
             if (string.IsNullOrWhiteSpace(HotkeyToggle)) HotkeyToggle = "Ctrl+Alt+F";
             if (string.IsNullOrWhiteSpace(HotkeyLayout)) HotkeyLayout = "Ctrl+Alt+L";
             if (string.IsNullOrWhiteSpace(HotkeyPreset)) HotkeyPreset = "Ctrl+Alt+P";
+            if (string.IsNullOrWhiteSpace(HotkeyBenchmark))
+            {
+                bool taken = false;
+                foreach (var other in new[] { HotkeyToggle, HotkeyLayout, HotkeyPreset })
+                    taken |= string.Equals(other, "Ctrl+Alt+B", StringComparison.OrdinalIgnoreCase);
+                HotkeyBenchmark = taken ? "None" : "Ctrl+Alt+B";
+            }
         }
 
         /// <summary>
