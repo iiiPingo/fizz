@@ -2,6 +2,14 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.2.0
+------------
+  - Benchmark runs: press Ctrl+Alt+B in a game to start recording and again to stop. The
+    overlay shows average FPS, 1% low and the change from your last run of that game, and the
+    Sessions page compares the two.
+  - New stats, off until you turn them on: frame-to-screen latency, click-to-screen latency,
+    and Real FPS (without generated frames) next to FPS.
+
 NEW IN 2.1.1
 ------------
   - Fizz can now share its CPU and GPU temperature and load readings with other local apps on
