@@ -12,6 +12,9 @@ namespace Fizz
         public byte Mode;
         public float LatencyMs; // frame start to screen; 0 = not reported (frame never shown)
         public float ClickMs;   // mouse click to screen; 0 = no click in this frame
+        public float SimMs;     // game simulation start to the next one (rendered frames only); 0 = not reported
+        public bool Generated;  // PresentMon tagged this frame as made by frame generation
+        public ulong Stamp;     // hash of the present's start time: rows sharing it are one present shown twice; 0 = unknown
     }
 
     /// <summary>
@@ -22,6 +25,7 @@ namespace Fizz
     {
         int idxPid = -1, idxSwap = -1, idxMode = -1, idxFt = -1, headerCount;
         int idxBusy = -1, idxUntil = -1, idxLatency = -1, idxClick = -1;
+        int idxSim = -1, idxType = -1, idxTime = -1;
         readonly int[] starts = new int[160];
         readonly int[] ends = new int[160];
         public bool HasHeader { get { return idxPid >= 0 && idxFt >= 0; } }
@@ -70,11 +74,43 @@ namespace Fizz
                 if (until > 0 && busy >= 0) row.LatencyMs = Latency(busy + until);
             }
             if (idxClick >= 0) row.ClickMs = Latency(ParseFloat(b, F(idxClick, shift)));
+            // real vs generated frames (only there with Real FPS on)
+            if (idxSim >= 0) row.SimMs = Latency(ParseFloat(b, F(idxSim, shift)));
+            if (idxType >= 0)
+            {
+                row.Generated = IsGenerated(b, F(idxType, shift));
+                if (idxTime >= 0) row.Stamp = Hash(b, F(idxTime, shift));
+            }
             Rows++;
             return true;
         }
 
         static float Latency(float ms) { return ms > 0 && ms <= 5000 ? ms : 0; } // also turns NaN into 0
+
+        static readonly byte[] ApplicationType = Encoding.ASCII.GetBytes("Application");
+        static readonly byte[] NaType = Encoding.ASCII.GetBytes("NA");
+
+        // PresentMon 2.6 writes "Application" for rendered frames (and untagged ones). Everything else is generated:
+        // "Intel XeSS-FG", "AMD AFMF", or "Unknown" for newer kinds it has no name for.
+        bool IsGenerated(byte[] b, int field)
+        {
+            int i = starts[field], len = ends[field] - i;
+            return len > 0 && !Same(b, i, len, ApplicationType) && !Same(b, i, len, NaType);
+        }
+
+        static bool Same(byte[] b, int i, int len, byte[] text)
+        {
+            if (len != text.Length) return false;
+            for (int k = 0; k < len; k++) if (b[i + k] != text[k]) return false;
+            return true;
+        }
+
+        ulong Hash(byte[] b, int field)
+        {
+            ulong h = 14695981039346656037UL; // FNV-1a
+            for (int i = starts[field]; i < ends[field]; i++) h = unchecked((h ^ b[i]) * 1099511628211UL);
+            return h;
+        }
 
         int F(int idx, int shift) { return idx == 0 ? 0 : idx + shift; }
 
@@ -85,6 +121,7 @@ namespace Fizz
             headerCount = cols.Length;
             idxPid = idxSwap = idxMode = idxFt = -1;
             idxBusy = idxUntil = idxLatency = idxClick = -1;
+            idxSim = idxType = idxTime = -1;
             int ftPriority = 99;
             for (int i = 0; i < cols.Length; i++)
             {
@@ -93,6 +130,9 @@ namespace Fizz
                 else if (c.Equals("SwapChainAddress", StringComparison.OrdinalIgnoreCase)) idxSwap = i;
                 else if (c.Equals("PresentMode", StringComparison.OrdinalIgnoreCase)) idxMode = i;
                 else if (Is(c, "MsCPUBusy")) idxBusy = i;
+                else if (Is(c, "MsBetweenSimulationStart")) idxSim = i;
+                else if (Is(c, "FrameType")) idxType = i;
+                else if (Is(c, "TimeInSeconds") || Is(c, "CPUStartTime")) idxTime = i;
                 else if (Is(c, "MsUntilDisplayed")) idxUntil = i;
                 else if (Is(c, "DisplayLatency")) idxLatency = i;
                 else if (Is(c, "MsClickToPhotonLatency") || Is(c, "ClickToPhotonLatency")) idxClick = i;
@@ -256,7 +296,7 @@ namespace Fizz
 
     internal struct FrameResult
     {
-        public float Fps, Low1, Low01, FrameTime, Latency, ClickLatency;
+        public float Fps, Low1, Low01, FrameTime, Latency, ClickLatency, RealFps;
         public byte Mode;
         public int Frames1s;
     }
@@ -273,6 +313,11 @@ namespace Fizz
         readonly ulong[] sw = new ulong[Cap];
         readonly byte[] md = new byte[Cap];
         readonly float[] lat = new float[Cap];
+        readonly float[] sim = new float[Cap];
+        readonly byte[] app = new byte[Cap], gen = new byte[Cap]; // frames this present put on screen: rendered, generated
+        readonly ulong[] stamp = new ulong[Cap];
+        long lastTargetRow;
+        bool sawGenerated;
         int head, count;
 
         // Clicks are rare compared with frames, so they get their own small ring: the last 20, kept for 30 s.
@@ -333,6 +378,7 @@ namespace Fizz
                 recent.Clear();
                 clickHead = 0;
                 Array.Clear(clickMs, 0, Clicks);
+                sawGenerated = false;
             }
         }
 
@@ -342,14 +388,46 @@ namespace Fizz
             {
                 TouchPid(r.Pid, now, r.Mode);
                 if (r.Pid != targetPid || targetPid == 0) return;
-                ft[head] = r.FrameMs; at[head] = now; sw[head] = r.Swap; md[head] = r.Mode; lat[head] = r.LatencyMs;
+                lastTargetRow = now;
+                if (r.Generated) sawGenerated = true;
                 if (r.ClickMs > 0) { clickMs[clickHead] = r.ClickMs; clickAt[clickHead] = now; clickHead = (clickHead + 1) % Clicks; }
+                if (r.Stamp != 0 && AddToPresent(r)) return; // same present again: not a new frametime
+                stamp[head] = r.Stamp; sim[head] = r.SimMs; app[head] = (byte)(r.Generated ? 0 : 1); gen[head] = (byte)(r.Generated ? 1 : 0);
+                ft[head] = r.FrameMs; at[head] = now; sw[head] = r.Swap; md[head] = r.Mode; lat[head] = r.LatencyMs;
                 head = (head + 1) % Cap;
                 if (count < Cap) count++;
                 recent.Add(r.FrameMs);
                 Session.AddFrame(r.FrameMs);
                 var sink = TargetFrame;
                 if (sink != null) sink(r.FrameMs);
+            }
+        }
+
+        // With frame types on, PresentMon writes one row per frame shown, so one present can have several.
+        bool AddToPresent(PmRow r)
+        {
+            for (int k = 0, i = Prev(head); k < Math.Min(count, 4); k++, i = Prev(i))
+            {
+                if (stamp[i] != r.Stamp || sw[i] != r.Swap) continue;
+                if (r.Generated) { if (gen[i] < 255) gen[i]++; }
+                else app[i] = 1;
+                if (r.SimMs > 0) sim[i] = r.SimMs;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// PresentMon 2.6 can stop reporting a game after it turns frame generation off while frame types are tracked
+        /// (GameTechDev/PresentMon issue 758). True when a game that had generated frames has gone quiet; restarting fixes it.
+        /// </summary>
+        public bool GeneratedWentQuiet(long now)
+        {
+            lock (gate)
+            {
+                if (!sawGenerated || now - lastTargetRow < Freq * 3) return false;
+                sawGenerated = false;
+                return true;
             }
         }
 
@@ -421,7 +499,7 @@ namespace Fizz
 
         public FrameResult Compute(long now)
         {
-            var res = new FrameResult { Fps = float.NaN, Low1 = float.NaN, Low01 = float.NaN, FrameTime = float.NaN, Latency = float.NaN, ClickLatency = float.NaN };
+            var res = new FrameResult { Fps = float.NaN, Low1 = float.NaN, Low01 = float.NaN, FrameTime = float.NaN, Latency = float.NaN, ClickLatency = float.NaN, RealFps = float.NaN };
             lock (gate)
             {
                 double clickSum = 0;
@@ -449,15 +527,19 @@ namespace Fizz
                 ulong dom = swIds[best];
 
                 // 2) FPS + frametime over 1 s, 1% low over 10 s
-                int n1 = 0, m = 0, nLat = 0;
-                double sum1 = 0, sumLat = 0;
+                int n1 = 0, m = 0, nLat = 0, nApp = 0, nGen = 0, nSim = 0;
+                double sum1 = 0, sumLat = 0, sumSim = 0;
                 bool modeSet = false;
                 for (int k = 0, i = Prev(head); k < count; k++, i = Prev(i))
                 {
                     if (at[i] < t10) break;
                     if (sw[i] != dom) continue;
                     if (!modeSet) { res.Mode = md[i]; modeSet = true; }
-                    if (at[i] >= t1) { n1++; sum1 += ft[i]; }
+                    if (at[i] >= t1)
+                    {
+                        n1++; sum1 += ft[i]; nApp += app[i]; nGen += gen[i];
+                        if (sim[i] > 0) { nSim++; sumSim += sim[i]; }
+                    }
                     if (at[i] >= t1 && lat[i] > 0) { nLat++; sumLat += lat[i]; }
                     scratch[m++] = ft[i];
                 }
@@ -476,6 +558,15 @@ namespace Fizz
                     res.Fps = (float)(1000.0 * n1 / sum1);
                     res.Frames1s = n1;
                 }
+                // FPS counts every frame shown. Real FPS: the frames PresentMon tags as rendered (Intel XeSS-FG, AMD AFMF),
+                // otherwise the game's own simulation rate from its Reflex markers (NVIDIA DLSS frame generation).
+                if (nGen > 0 && sum1 > 0)
+                {
+                    res.Fps = (float)(1000.0 * (nApp + nGen) / sum1);
+                    res.RealFps = (float)(1000.0 * nApp / sum1);
+                }
+                else if (nSim > 0 && sumSim > 0) res.RealFps = (float)(1000.0 * nSim / sumSim);
+                if (res.RealFps > res.Fps) res.RealFps = res.Fps;
                 if (nLat > 0) res.Latency = (float)(sumLat / nLat);
                 if (m > 0)
                 {
