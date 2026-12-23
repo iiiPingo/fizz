@@ -5,6 +5,7 @@
 
 ## Features
 - FPS, 1% and 0.1% lows, frametime, GPU/CPU temps and load, RAM, VRAM and present mode. Pick and reorder them.
+- Optional latency numbers: frame-to-screen, and click-to-screen (mouse click until the game's picture updates; it can't include the mouse or monitor hardware).
 - Click-through overlay window. Nothing is injected into games.
 - Shows up when a game is in front and hides on the desktop.
 - Drag the overlay anywhere with **Move overlay**, with a live preview in Settings.

@@ -10,6 +10,8 @@ namespace Fizz
         public ulong Swap;
         public float FrameMs;
         public byte Mode;
+        public float LatencyMs; // frame start to screen; 0 = not reported (frame never shown)
+        public float ClickMs;   // mouse click to screen; 0 = no click in this frame
     }
 
     /// <summary>
@@ -19,6 +21,7 @@ namespace Fizz
     internal sealed class PmCsvParser
     {
         int idxPid = -1, idxSwap = -1, idxMode = -1, idxFt = -1, headerCount;
+        int idxBusy = -1, idxUntil = -1, idxLatency = -1, idxClick = -1;
         readonly int[] starts = new int[160];
         readonly int[] ends = new int[160];
         public bool HasHeader { get { return idxPid >= 0 && idxFt >= 0; } }
@@ -58,9 +61,20 @@ namespace Fizz
             row.FrameMs = ft;
             row.Swap = idxSwap >= 0 ? ParseHex(b, F(idxSwap, shift)) : 0;
             row.Mode = idxMode >= 0 ? MatchMode(b, F(idxMode, shift)) : PresentModes.Unknown;
+            // latency columns are optional: "NA" (or a missing column) leaves 0
+            if (idxLatency >= 0) row.LatencyMs = Latency(ParseFloat(b, F(idxLatency, shift)));
+            else if (idxBusy >= 0 && idxUntil >= 0)
+            {
+                // PresentMon's default layout splits it: CPU frame start -> Present(), then Present() -> screen
+                float busy = ParseFloat(b, F(idxBusy, shift)), until = Latency(ParseFloat(b, F(idxUntil, shift)));
+                if (until > 0 && busy >= 0) row.LatencyMs = Latency(busy + until);
+            }
+            if (idxClick >= 0) row.ClickMs = Latency(ParseFloat(b, F(idxClick, shift)));
             Rows++;
             return true;
         }
+
+        static float Latency(float ms) { return ms > 0 && ms <= 5000 ? ms : 0; } // also turns NaN into 0
 
         int F(int idx, int shift) { return idx == 0 ? 0 : idx + shift; }
 
@@ -70,6 +84,7 @@ namespace Fizz
             var cols = line.Split(',');
             headerCount = cols.Length;
             idxPid = idxSwap = idxMode = idxFt = -1;
+            idxBusy = idxUntil = idxLatency = idxClick = -1;
             int ftPriority = 99;
             for (int i = 0; i < cols.Length; i++)
             {
@@ -77,6 +92,10 @@ namespace Fizz
                 if (c.Equals("ProcessID", StringComparison.OrdinalIgnoreCase)) idxPid = i;
                 else if (c.Equals("SwapChainAddress", StringComparison.OrdinalIgnoreCase)) idxSwap = i;
                 else if (c.Equals("PresentMode", StringComparison.OrdinalIgnoreCase)) idxMode = i;
+                else if (Is(c, "MsCPUBusy")) idxBusy = i;
+                else if (Is(c, "MsUntilDisplayed")) idxUntil = i;
+                else if (Is(c, "DisplayLatency")) idxLatency = i;
+                else if (Is(c, "MsClickToPhotonLatency") || Is(c, "ClickToPhotonLatency")) idxClick = i;
                 else
                 {
                     // Present-to-present time: v1/v3 "MsBetweenPresents", v2 "FrameTime", newer "MsBetweenAppStart".
@@ -237,7 +256,7 @@ namespace Fizz
 
     internal struct FrameResult
     {
-        public float Fps, Low1, Low01, FrameTime;
+        public float Fps, Low1, Low01, FrameTime, Latency, ClickLatency;
         public byte Mode;
         public int Frames1s;
     }
@@ -253,7 +272,14 @@ namespace Fizz
         readonly long[] at = new long[Cap];
         readonly ulong[] sw = new ulong[Cap];
         readonly byte[] md = new byte[Cap];
+        readonly float[] lat = new float[Cap];
         int head, count;
+
+        // Clicks are rare compared with frames, so they get their own small ring: the last 20, kept for 30 s.
+        const int Clicks = 20, ClickSeconds = 30;
+        readonly float[] clickMs = new float[Clicks];
+        readonly long[] clickAt = new long[Clicks];
+        int clickHead;
         readonly object gate = new object();
         readonly float[] scratch = new float[Cap];
         readonly ulong[] swIds = new ulong[8];
@@ -305,6 +331,8 @@ namespace Fizz
                 targetPid = pid;
                 head = count = 0;
                 recent.Clear();
+                clickHead = 0;
+                Array.Clear(clickMs, 0, Clicks);
             }
         }
 
@@ -314,7 +342,8 @@ namespace Fizz
             {
                 TouchPid(r.Pid, now, r.Mode);
                 if (r.Pid != targetPid || targetPid == 0) return;
-                ft[head] = r.FrameMs; at[head] = now; sw[head] = r.Swap; md[head] = r.Mode;
+                ft[head] = r.FrameMs; at[head] = now; sw[head] = r.Swap; md[head] = r.Mode; lat[head] = r.LatencyMs;
+                if (r.ClickMs > 0) { clickMs[clickHead] = r.ClickMs; clickAt[clickHead] = now; clickHead = (clickHead + 1) % Clicks; }
                 head = (head + 1) % Cap;
                 if (count < Cap) count++;
                 recent.Add(r.FrameMs);
@@ -392,9 +421,15 @@ namespace Fizz
 
         public FrameResult Compute(long now)
         {
-            var res = new FrameResult { Fps = float.NaN, Low1 = float.NaN, Low01 = float.NaN, FrameTime = float.NaN };
+            var res = new FrameResult { Fps = float.NaN, Low1 = float.NaN, Low01 = float.NaN, FrameTime = float.NaN, Latency = float.NaN, ClickLatency = float.NaN };
             lock (gate)
             {
+                double clickSum = 0;
+                int clicks = 0;
+                for (int i = 0; i < Clicks; i++)
+                    if (clickMs[i] > 0 && now - clickAt[i] <= Freq * ClickSeconds) { clickSum += clickMs[i]; clicks++; }
+                if (clicks > 0) res.ClickLatency = (float)(clickSum / clicks);
+
                 if (count == 0) return res;
                 long t1 = now - Freq, t2 = now - Freq * 2, t10 = now - Freq * 10;
 
@@ -414,8 +449,8 @@ namespace Fizz
                 ulong dom = swIds[best];
 
                 // 2) FPS + frametime over 1 s, 1% low over 10 s
-                int n1 = 0, m = 0;
-                double sum1 = 0;
+                int n1 = 0, m = 0, nLat = 0;
+                double sum1 = 0, sumLat = 0;
                 bool modeSet = false;
                 for (int k = 0, i = Prev(head); k < count; k++, i = Prev(i))
                 {
@@ -423,6 +458,7 @@ namespace Fizz
                     if (sw[i] != dom) continue;
                     if (!modeSet) { res.Mode = md[i]; modeSet = true; }
                     if (at[i] >= t1) { n1++; sum1 += ft[i]; }
+                    if (at[i] >= t1 && lat[i] > 0) { nLat++; sumLat += lat[i]; }
                     scratch[m++] = ft[i];
                 }
                 if (n1 == 0)
@@ -440,6 +476,7 @@ namespace Fizz
                     res.Fps = (float)(1000.0 * n1 / sum1);
                     res.Frames1s = n1;
                 }
+                if (nLat > 0) res.Latency = (float)(sumLat / nLat);
                 if (m > 0)
                 {
                     // 1% low = average FPS of the slowest 1% of frames (so a few stutters actually show up)
