@@ -39,6 +39,7 @@ namespace Fizz.Tests
             Action<string, Action> add = (n, a) => l.Add(new KeyValuePair<string, Action>(n, a));
             add("FizzTests.Parser", Parser);
             add("FizzTests.Latency", Latency);
+            add("FizzTests.RealFps", RealFps);
             add("FizzTests.Splitter", Splitter);
             add("FizzTests.Frames", Frames);
             add("FizzTests.Session", Session);
@@ -134,6 +135,69 @@ namespace Fizz.Tests
             Ok(v1.HasHeader && ParseOne(v1, "a.exe,3,0x1,DXGI,1,0,0,Composed: Flip,0,0,0,1.0,0.1,8.3333,4,9", out r) && Math.Abs(r.FrameMs - 8.3333f) < 0.001f, "PresentMon 1.x header also works");
         }
 
+        // PresentMon 2.6 with Fizz's Real FPS flags (--track_frame_type --track_pc_latency).
+        const string FgHeader = "Application,ProcessID,SwapChainAddress,PresentMode,FrameType,TimeInSeconds,MsBetweenSimulationStart,MsBetweenPresents";
+
+        static void RealFps()
+        {
+            var p = new PmCsvParser();
+            PmRow r;
+            ParseOne(p, FgHeader, out r);
+            Func<string, string, string, float, PmRow> row = (type, time, sim, ft) =>
+            {
+                PmRow x;
+                ParseOne(p, "g.exe,7,0x1,Composed: Flip," + type + "," + time + "," + sim + "," + ft.ToString(System.Globalization.CultureInfo.InvariantCulture), out x);
+                return x;
+            };
+            Ok(!row("Application", "1.0", "NA", 10).Generated && row("AMD AFMF", "1.0", "NA", 10).Generated &&
+               row("Intel XeSS-FG", "1.0", "NA", 10).Generated && row("Unknown", "1.0", "NA", 10).Generated, "frame types");
+
+            // Runs one second of frames ending "now" and returns what the overlay would show.
+            Func<Action<FrameStats, long, int>, int, FrameResult> run = (add, presents) =>
+            {
+                var f = new FrameStats();
+                f.SetTarget(7);
+                long now = Stopwatch.GetTimestamp();
+                for (int i = 0; i < presents; i++) add(f, now - (presents - 1 - i) * f.Freq / (presents + 1), i);
+                return f.Compute(now);
+            };
+
+            // NVIDIA DLSS: every frame is its own present, only rendered ones carry a simulation time
+            var dlss = run((f, at, i) => f.Add(row("Application", i + ".5", i % 2 == 0 ? "20" : "NA", 10), at), 90);
+            Near(dlss.Fps, 100, 0.1f, "DLSS: FPS counts generated frames");
+            Near(dlss.RealFps, 50, 0.1f, "DLSS: real FPS from the simulation rate");
+
+            // AMD driver frame generation: one present shown twice, so two rows with the same start time
+            var afmf = run((f, at, i) => { f.Add(row("AMD AFMF", i + ".5", "NA", 20), at); f.Add(row("Application", i + ".5", "NA", 20), at); }, 45);
+            Near(afmf.Fps, 100, 0.1f, "AFMF: FPS counts generated frames");
+            Near(afmf.RealFps, 50, 0.1f, "AFMF: real FPS");
+            Near(afmf.FrameTime, 20, 0.01f, "AFMF: a present's frametime counts once");
+
+            // Intel XeSS-FG: separate presents, tagged
+            var xefg = run((f, at, i) => f.Add(row(i % 2 == 0 ? "Application" : "Intel XeSS-FG", i + ".5", "NA", 10), at), 90);
+            Near(xefg.Fps, 100, 0.1f, "XeSS: FPS");
+            Near(xefg.RealFps, 50, 0.1f, "XeSS: real FPS");
+
+            var reflex = run((f, at, i) => f.Add(row("Application", i + ".5", "10", 10), at), 90);
+            Near(reflex.RealFps, reflex.Fps, 0.1f, "Reflex game without frame generation: real = FPS");
+            var plain = run((f, at, i) => f.Add(row("Application", i + ".5", "NA", 10), at), 90);
+            Ok(float.IsNaN(plain.RealFps) && !float.IsNaN(plain.Fps), "no markers and no tags: real FPS unknown");
+
+            // a game that used frame generation and then went quiet is reported once
+            var q = new FrameStats();
+            q.SetTarget(7);
+            long t = Stopwatch.GetTimestamp();
+            q.Add(row("AMD AFMF", "1.0", "NA", 10), t);
+            Ok(!q.GeneratedWentQuiet(t + q.Freq) && q.GeneratedWentQuiet(t + q.Freq * 4) && !q.GeneratedWentQuiet(t + q.Freq * 5), "stall noticed once");
+
+            var set = FizzSettings.CreateDefault();
+            Ok(!set.AnyPresetShows(Stat.RealFps), "real FPS starts off");
+            Ok(Stats.DisplayRank(Stat.RealFps) == Stats.DisplayRank(Stat.Fps) + 1, "listed right under FPS");
+            string on = PresentMonService.Arguments(false, true), off = PresentMonService.Arguments(false, false);
+            Ok(on.Contains("--track_frame_type") && on.Contains("--track_pc_latency") && !off.Contains("--track_frame_type"), "frame types tracked only when asked");
+            Ok(Stats.Format(Stat.RealFps, new Snapshot { RealFps = 72 }, true) == "72 fps" && Stats.Format(Stat.RealFps, new Snapshot(), true) == "--", "real FPS text");
+        }
+
         static void Latency()
         {
             var p = new PmCsvParser();
@@ -172,7 +236,7 @@ namespace Fizz.Tests
             Ok(Stats.Format(Stat.Latency, s, true) == "21 ms" && Stats.Format(Stat.ClickLatency, s, false) == "34", "latency text");
             var set = FizzSettings.CreateDefault();
             Ok(!set.AnyPresetShows(Stat.ClickLatency) && !set.AnyPresetShows(Stat.Latency), "latency starts off");
-            Ok(PresentMonService.Arguments(false).Contains("--no_track_input") && !PresentMonService.Arguments(true).Contains("--no_track_input"), "clicks tracked only when asked");
+            Ok(PresentMonService.Arguments(false, false).Contains("--no_track_input") && !PresentMonService.Arguments(true, false).Contains("--no_track_input"), "clicks tracked only when asked");
             set.Presets[2].Items.Find(i => i.Id == "clicklatency").On = true;
             Ok(set.AnyPresetShows(Stat.ClickLatency), "any preset turns click tracking on");
         }

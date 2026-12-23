@@ -82,7 +82,7 @@ namespace Fizz
         {
             if (Normalize(layout) != Compact) return true;
             return id == Stat.Fps || id == Stat.Low1 || id == Stat.Low01 || id == Stat.FrameTime ||
-                   id == Stat.Latency || id == Stat.ClickLatency;
+                   id == Stat.Latency || id == Stat.ClickLatency || id == Stat.RealFps;
         }
 
         /// <summary>Compact is always one row, Full always stacked, otherwise the preset decides.</summary>
@@ -419,9 +419,11 @@ namespace Fizz
                 string key = Stats.Get(id).Key;
                 if (seen.Contains(key)) continue;
                 int at = items.Count;
-                if (id == Stat.Low01)
+                // Real FPS likewise lands right under FPS.
+                if (id == Stat.Low01 || id == Stat.RealFps)
                 {
-                    int pi = items.FindIndex(i => string.Equals(i.Id, "low1", StringComparison.OrdinalIgnoreCase));
+                    string under = id == Stat.Low01 ? "low1" : "fps";
+                    int pi = items.FindIndex(i => string.Equals(i.Id, under, StringComparison.OrdinalIgnoreCase));
                     if (pi >= 0) at = pi + 1;
                 }
                 items.Insert(at, NewItem(id, false));

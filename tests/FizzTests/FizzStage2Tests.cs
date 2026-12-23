@@ -191,7 +191,7 @@ namespace Fizz.Tests
             var back = FizzSettings.FromJson(json);
             Ok(back.Active.Items[1].Id == "fps" && back.Active.Items[0].Id == items[0].Id, "order saved per preset");
             MetricOrder.ResetOrder(back.Active.Items);
-            Ok(back.Active.Items[0].Id == "fps" && back.Active.Items[1].Id == "low1", "reset order = 1.3.0 order");
+            Ok(back.Active.Items[0].Id == "fps" && back.Active.Items[1].Id == "realfps" && back.Active.Items[2].Id == "low1", "reset order = 1.3.0 order, real FPS under FPS");
             bool fpsOn = back.Active.Items[0].On;
             Ok(fpsOn, "reset keeps what's switched on");
             var dup = FizzSettings.FromJson("{\"Presets\":[{\"Name\":\"A\",\"Items\":[{\"Id\":\"gputemp\",\"On\":true},{\"Id\":\"GPUTEMP\",\"On\":false},{\"Id\":\"fps\",\"On\":true}]}]}");

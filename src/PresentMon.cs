@@ -34,10 +34,16 @@ namespace Fizz
         volatile bool trackInput;
         bool startedWithInput;
 
-        public static string Arguments(bool trackInput)
+        /// <summary>Tell rendered frames from generated ones. Off unless a preset shows Real FPS; a change restarts PresentMon.</summary>
+        public bool TrackRealFps { get { return trackRealFps; } set { trackRealFps = value; } }
+        volatile bool trackRealFps;
+        bool startedWithRealFps;
+
+        public static string Arguments(bool trackInput, bool realFps)
         {
             return "--output_stdout --no_console_stats --session_name " + SessionName +
-                   " --stop_existing_session --exclude dwm.exe --no_track_gpu" + (trackInput ? "" : " --no_track_input");
+                   " --stop_existing_session --exclude dwm.exe --no_track_gpu" + (trackInput ? "" : " --no_track_input") +
+                   (realFps ? " --track_frame_type --track_pc_latency" : "");
         }
 
         public PresentMonService(FrameStats stats) { this.stats = stats; }
@@ -93,9 +99,9 @@ namespace Fizz
                     return;
                 }
 
-                if (alive && startedWithInput != trackInput)
+                if (alive && (startedWithInput != trackInput || startedWithRealFps != trackRealFps))
                 {
-                    StopLocked("click tracking changed");
+                    StopLocked("tracked metrics changed");
                     nextStartUtc = DateTime.UtcNow;
                     StartLocked();
                     return;
@@ -105,6 +111,13 @@ namespace Fizz
                 {
                     if ((DateTime.UtcNow - startedUtc).TotalSeconds > 120) failures = 0;
                     long now = Stopwatch.GetTimestamp();
+                    if (startedWithRealFps && gameInFront && stats.GeneratedWentQuiet(now))
+                    {
+                        Log.Warn("PresentMon stopped reporting a game that was using frame generation; restarting it");
+                        StopLocked("frame generation stall");
+                        nextStartUtc = DateTime.UtcNow;
+                        return;
+                    }
                     double silentS = (now - Interlocked.Read(ref lastDataTicks)) / (double)Stopwatch.Frequency;
                     // A game is in front but PresentMon has said nothing for 20 s: assume it's wedged.
                     if (gameInFront && silentS > 20 && (DateTime.UtcNow - startedUtc).TotalSeconds > 20 &&
@@ -138,8 +151,9 @@ namespace Fizz
             {
                 accessDenied = false;
                 startedWithInput = trackInput;
+                startedWithRealFps = trackRealFps;
                 Header = null;
-                var psi = new ProcessStartInfo(exe, Arguments(startedWithInput))
+                var psi = new ProcessStartInfo(exe, Arguments(startedWithInput, startedWithRealFps))
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
