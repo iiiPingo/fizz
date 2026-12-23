@@ -117,6 +117,18 @@ namespace Fizz
             Invalidate();
         }
 
+        /// <summary>Selects a run and, when there is an earlier benchmark to compare it with, scrolls to the comparison.</summary>
+        public void ShowRun(string id)
+        {
+            Reload();
+            int i = records.FindIndex(r => r.Id == id);
+            if (i < 0) return;
+            list.SetItems(records, i);
+            detail.SetRecord(Full(list.Selected), records);
+            detail.ShowComparison();
+            Invalidate();
+        }
+
         /// <summary>The list may hold light records; load the full one (with points) when needed.</summary>
         SessionRecord Full(SessionRecord r)
         {
@@ -227,7 +239,7 @@ namespace Fizz
             if (r == null) return;
             float maxW = Math.Max(10, copyBtn.Left - x - S(8));
             Draw.Text(g, string.IsNullOrEmpty(r.GameLabel) ? "Unknown game" : r.GameLabel, FTitle, Theme.Text, new RectangleF(x, y, maxW, S(24)));
-            Draw.Text(g, WhenText(r) + " · " + FormatDuration(r.DurationS) + (r.Finished ? "" : " · still recording"), FSmall, Theme.Sub,
+            Draw.Text(g, (r.Benchmark ? "Benchmark · " : "") + WhenText(r) + " · " + FormatDuration(r.DurationS) + (r.Finished ? "" : " · still recording"), FSmall, Theme.Sub,
                 new RectangleF(x, y + S(25), maxW, S(18)));
         }
 
@@ -310,7 +322,7 @@ namespace Fizz
             get
             {
                 return trackingEnabled ? "No sessions yet. Play a game for at least a minute."
-                                       : "Session tracking is off. Turn it on above to record your games.";
+                                       : "Session tracking is off. Turn it on above, or use the benchmark shortcut in a game.";
             }
         }
 
@@ -745,7 +757,9 @@ namespace Fizz
                 }
                 else if (i == hover) Ui.Fill(g, row, Theme.Hover, S(8));
                 float tx = row.X + S(14), tw = row.Width - S(20);
-                Draw.Text(g, string.IsNullOrEmpty(r.GameLabel) ? "Unknown game" : r.GameLabel, view.FSemi, Theme.Text, new RectangleF(tx, row.Y + S(6), tw, S(20)));
+                float tagW = r.Benchmark ? S(44) : 0;
+                Draw.Text(g, string.IsNullOrEmpty(r.GameLabel) ? "Unknown game" : r.GameLabel, view.FSemi, Theme.Text, new RectangleF(tx, row.Y + S(6), tw - tagW, S(20)));
+                if (r.Benchmark) Draw.Text(g, "Bench", view.FSmall, Theme.AccentText, new RectangleF(tx + tw - tagW, row.Y + S(8), tagW, S(18)), StringAlignment.Far);
                 string sub = SessionsView.WhenText(r) + " · " + SessionsView.FormatDuration(r.DurationS);
                 if (r.Summary != null && !float.IsNaN(r.Summary.AvgFps)) sub += " · " + SessionsView.Whole(r.Summary.AvgFps) + " FPS avg";
                 Draw.Text(g, sub, view.FSmall, Theme.Sub, new RectangleF(tx, row.Y + S(26), tw, S(18)));
@@ -787,7 +801,7 @@ namespace Fizz
         sealed class RunItem
         {
             public SessionRecord R;
-            public override string ToString() { return SessionsView.WhenText(R) + " · " + SessionsView.FormatDuration(R.DurationS); }
+            public override string ToString() { return (R.Benchmark ? "Bench · " : "") + SessionsView.WhenText(R) + " · " + SessionsView.FormatDuration(R.DurationS); }
         }
 
         int S(float v) { return (int)Math.Round(v * k); }
@@ -837,13 +851,30 @@ namespace Fizz
                 }
                 catch (Exception ex) { Log.Error("SessionsView.SameGame", ex); }
             }
+            compareBox.SelectedIndex = -1;
             compareBox.Items.Clear();
             foreach (var x in sameGame) compareBox.Items.Add(new RunItem { R = x });
-            // a fresh list: put the index back without firing a compare
             compareBox.Invalidate();
             series = spikes = null;
             seriesFor = null;
+            // a benchmark run starts out compared with the run before it
+            if (r != null && r.Benchmark)
+            {
+                var before = SessionStore.PreviousBenchmark(sameGame, r);
+                if (before != null) compareBox.SelectedIndex = sameGame.IndexOf(before);
+            }
             Relayout();
+        }
+
+        /// <summary>Opens the advanced section and scrolls down to the compare table.</summary>
+        public void ShowComparison()
+        {
+            if (record == null) return;
+            expanded = true;
+            Relayout();
+            offset = Math.Max(0, contentH - Height);
+            PlaceCombo();
+            Invalidate();
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }

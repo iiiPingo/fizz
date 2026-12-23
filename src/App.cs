@@ -64,6 +64,11 @@ namespace Fizz
         public readonly SensorService Sensors = new SensorService();
         public readonly SessionStore SessionStore = new SessionStore(Path.Combine(Log.Dir, "sessions"));
         readonly SessionRecorder recorder;
+        readonly SessionRecorder bench;    // benchmark runs: its own recorder, so it works with session tracking off
+        int benchPid;
+        DateTime benchStartUtc, benchFrontUtc, lastBenchUtc;
+        long benchFlashUntil;
+        string[] benchFlash;
         DateTime lastRecorderUtc = DateTime.MinValue;
         readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer();
         volatile bool checkingUpdate;
@@ -120,8 +125,8 @@ namespace Fizz
         int lastPmPid;
         double lastPmCpu;
         public string HotkeyProblem;
-        /// <summary>Per shortcut (0 show / hide, 1 layout, 2 preset): why Windows refused it, or null.</summary>
-        public readonly string[] HotkeySlotProblems = new string[3];
+        /// <summary>Per shortcut (0 show / hide, 1 layout, 2 preset, 3 benchmark): why Windows refused it, or null.</summary>
+        public readonly string[] HotkeySlotProblems = new string[4];
 
         // overlay content + string caches (allocation-free when values are steady)
         readonly OverlayContent content = new OverlayContent();
@@ -143,7 +148,8 @@ namespace Fizz
             try { Updater.CleanupOldBackups(Path.GetDirectoryName(Startup.ExePath)); } catch (Exception ex) { Log.Error("Updater.Cleanup", ex); }
             updateTimer.Tick += (s, e) => { updateTimer.Interval = 24 * 60 * 60 * 1000; CheckForUpdates(false, null); };
             AutoUpdateCheckChanged(Settings.AutoUpdateCheck);
-            Frames.TargetFrame = recorder.AddFrame;
+            bench = new SessionRecorder(SessionStore);
+            Frames.TargetFrame = ms => { recorder.AddFrame(ms); bench.AddFrame(ms); };
             for (int i = 0; i < valueKeys.Length; i++) valueKeys[i] = long.MinValue;
             for (int i = 0; i < Stats.All.Length; i++) { templates[i, 1] = Stats.All[i].Template; templates[i, 0] = StripUnit(Stats.All[i].Template); }
 
@@ -335,10 +341,12 @@ namespace Fizz
         void RegisterHotkeys()
         {
             var problems = new List<string>();
-            string e1 = hub.Register(1, Settings.HotkeyToggle), e2 = hub.Register(2, Settings.HotkeyLayout), e3 = hub.Register(3, Settings.HotkeyPreset);
+            string e1 = hub.Register(1, Settings.HotkeyToggle), e2 = hub.Register(2, Settings.HotkeyLayout), e3 = hub.Register(3, Settings.HotkeyPreset), e4 = hub.Register(4, Settings.HotkeyBenchmark);
             if (e1 != null) problems.Add("Show / hide: " + e1);
             if (e2 != null) problems.Add("Switch layout: " + e2);
             if (e3 != null) problems.Add("Next preset: " + e3);
+            if (e4 != null) problems.Add("Benchmark: " + e4);
+            HotkeySlotProblems[3] = e4;
             HotkeySlotProblems[0] = e1; HotkeySlotProblems[1] = e2; HotkeySlotProblems[2] = e3;
             HotkeyProblem = problems.Count == 0 ? null : "Hotkey not set. " + string.Join("; ", problems) + ".";
             if (HotkeyProblem != null) Log.Warn(HotkeyProblem);
@@ -355,7 +363,62 @@ namespace Fizz
                 SettingsChanged();
             }
             else if (id == 3) CyclePreset();
+            else if (id == 4) ToggleBenchmark();
             Safe("tick", Tick);
+        }
+
+        // ================= benchmark runs =================
+
+        void ToggleBenchmark()
+        {
+            if (bench.Recording) { StopBenchmark(); return; }
+            if (gamePid == 0) { Balloon("No game to benchmark", "Start a game, then press the benchmark shortcut while you play.", null); return; }
+            if (!PresentMon.Running) { FlashBenchmark("No FPS data"); Balloon("Can't benchmark", "FPS isn't being measured. Click to see why.", () => OpenSettings("Sensors")); return; }
+            benchPid = gamePid;
+            benchStartUtc = benchFrontUtc = lastBenchUtc = DateTime.UtcNow;
+            benchFlashUntil = 0;
+            bench.StartRun(benchStartUtc, gameExe);
+        }
+
+        /// <summary>Keeps the run going. It ends on its own after 5 s away from the game, or after 30 minutes.</summary>
+        void FollowBenchmark(bool gameInFront)
+        {
+            var utc = DateTime.UtcNow;
+            if (gameInFront && gamePid == benchPid) benchFrontUtc = utc;
+            if ((utc - benchFrontUtc).TotalSeconds >= 5 || (utc - benchStartUtc).TotalSeconds >= SessionRecorder.MaxRunS) { StopBenchmark(); return; }
+            if ((utc - lastBenchUtc).TotalMilliseconds >= 950) { lastBenchUtc = utc; bench.TickRun(utc); }
+        }
+
+        /// <summary>Saves the run and shows the result in the overlay, next to the run before it.</summary>
+        void StopBenchmark()
+        {
+            if (!bench.Recording) return;
+            var run = bench.StopRun(DateTime.UtcNow);
+            if (run == null) { FlashBenchmark("Too short, not saved"); return; }
+            var before = SessionStore.PreviousBenchmark(SessionStore.List(), run);
+            benchFlash = BenchmarkResult(run, before);
+            benchFlashUntil = Stopwatch.GetTimestamp() + Freq * 8;
+            Balloon(GameLabel(run.Game) + " benchmark · " + SessionsView.FormatDuration(run.DurationS),
+                string.Join(" · ", benchFlash) + (before != null ? "\nClick to compare the two runs." : "\nRecord another run to compare."),
+                () => { OpenSettings("Sessions"); if (settingsForm != null) settingsForm.ShowRun(run.Id); });
+        }
+
+        void FlashBenchmark(string text)
+        {
+            benchFlash = new[] { text };
+            benchFlashUntil = Stopwatch.GetTimestamp() + Freq * 3;
+        }
+
+        /// <summary>"144 avg", "98 1% low", and "+5 vs last" when there is an earlier run of the game.</summary>
+        internal static string[] BenchmarkResult(SessionRecord run, SessionRecord before)
+        {
+            var l = new List<string> { SessionsView.Whole(run.Summary.AvgFps) + " avg", SessionsView.Whole(run.Summary.Low1) + " 1% low" };
+            if (before != null && before.Summary != null)
+            {
+                float d = run.Summary.AvgFps - before.Summary.AvgFps;
+                if (!float.IsNaN(d)) l.Add(d.ToString("+0;-0;0", CultureInfo.InvariantCulture) + " vs last");
+            }
+            return l.ToArray();
         }
 
         void CyclePreset()
@@ -632,7 +695,7 @@ namespace Fizz
             PresentMon.TrackRealFps = Settings.AnyPresetShows(Stat.RealFps);
             Need need = show ? NeedsFor(preset) : Need.None;
             if (sessionActive) need |= Need.Cpu | Need.Gpu;
-            if (sessionActive && Settings.SessionTracking) need |= Need.Ram;
+            if (sessionActive && (Settings.SessionTracking || bench.Recording)) need |= Need.Ram;
             if (pickerOpen) need |= Need.Catalog | Need.Cpu | Need.Gpu;
             needFlags = (int)need;
             csvPath = Settings.CsvLog && sessionActive ? csvFile : null;
@@ -689,6 +752,8 @@ namespace Fizz
                     recorder.OnTick(utc, gameInFront && gamePid != 0 ? gameExe : null, gamePid != 0);
                 }
             }
+
+            if (bench.Recording) FollowBenchmark(gameInFront);
         }
 
         /// <summary>
@@ -818,6 +883,17 @@ namespace Fizz
             {
                 var g = target.NextGroup();
                 g.Label = "PRESET"; g.Texts.Add(p.Name); g.Templates.Add(""); g.Tones.Add(Tone.Normal);
+            }
+            if (cached && bench.Recording)
+            {
+                var g = target.NextGroup();
+                g.Label = "REC"; g.Texts.Add(SessionsView.MmSs((int)(DateTime.UtcNow - benchStartUtc).TotalSeconds)); g.Templates.Add("00:00"); g.Tones.Add(Tone.Bad);
+            }
+            else if (cached && now < benchFlashUntil)
+            {
+                var g = target.NextGroup();
+                g.Label = "BENCH";
+                foreach (var t in benchFlash) { g.Texts.Add(t); g.Templates.Add(""); g.Tones.Add(Tone.Normal); }
             }
 
             OverlayGroup cur = null;
@@ -993,6 +1069,7 @@ namespace Fizz
             followGlued = false;
             follower.Target = IntPtr.Zero;
             followTimer.Stop();
+            StopBenchmark(); // before the frames stop coming
             Frames.SetTarget(0);
             csvPath = null;
             var sum = Frames.GetSession();
@@ -1059,6 +1136,7 @@ namespace Fizz
                         if (sessionActiveFlag) Frames.AddSessionTemps(work.GpuTemp, work.CpuTemp);
                         lock (snapGate) sampled.CopyFrom(work);
                         if (recorder.Enabled) recorder.AddSample(work);
+                        bench.AddSample(work);
                         Interlocked.Exchange(ref lastSampleTicks, Stopwatch.GetTimestamp());
 
                         // optional per-game CSV (Stage 2)
@@ -1421,6 +1499,7 @@ namespace Fizz
                 if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close();
                 Frames.TargetFrame = null;
                 recorder.Shutdown(DateTime.UtcNow);
+                bench.StopRun(DateTime.UtcNow);
                 Settings.Save();
                 tray.Visible = false;
                 overlay.HideOverlay();

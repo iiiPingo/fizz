@@ -13,6 +13,7 @@
 - Optional frametime graph and temperature warnings.
 - Per-game presets and layouts, plus an Ignore list.
 - Optional session tracking with charts, compare and a diagnostic export.
+- Benchmark runs: **Ctrl+Alt+B** starts and stops a recording, and Fizz compares it with your last run of that game.
 - Sensor Health page with one-click fixes for CPU temps and FPS.
 - Built-in update check (manual, or daily if you turn it on).
 - Hotkeys: **Ctrl+Alt+F** show/hide, **Ctrl+Alt+L** layout, **Ctrl+Alt+P** next preset. Change them on the Shortcuts page.

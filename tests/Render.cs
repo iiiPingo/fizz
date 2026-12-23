@@ -119,7 +119,7 @@ namespace Fizz.Tests
             Action<string, object> set = (n, v) => typeof(FizzApp).GetField(n, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).SetValue(app, v);
             var frames = new FrameStats();
             set("Frames", frames);
-            set("HotkeySlotProblems", new string[3]);
+            set("HotkeySlotProblems", new string[4]);
             var store = new SessionStore(Path.Combine(Log.DirOverride, "sessions"));
             set("SessionStore", store);
             set("recorder", new SessionRecorder(store));

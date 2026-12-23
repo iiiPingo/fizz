@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace Fizz
 {
-    /// <summary>Saved sessions on disk (one JSON file each). Atomic writes, keeps the newest 25. Never throws.</summary>
+    /// <summary>Saved sessions on disk (one JSON file each). Atomic writes, keeps the newest 25 sessions and the newest 25 benchmark runs. Never throws.</summary>
     internal sealed class SessionStore
     {
         public const int Keep = 25;
@@ -111,8 +111,9 @@ namespace Fizz
             try
             {
                 var all = List();
-                for (int i = Keep; i < all.Count; i++)
-                    if (DeleteFile(all[i].Id)) deleted++;
+                int sessions = 0, runs = 0; // counted apart, so everyday play never pushes a benchmark out
+                foreach (var r in all)
+                    if ((r.Benchmark ? ++runs : ++sessions) > Keep && DeleteFile(r.Id)) deleted++;
             }
             catch (Exception ex) { Log.Error("SessionStore.Prune", ex); }
             if (deleted > 0) Raise();
@@ -163,6 +164,16 @@ namespace Fizz
             if (all == null || string.IsNullOrEmpty(game)) return l;
             foreach (var r in all) if (r != null && string.Equals(r.Game, game, StringComparison.OrdinalIgnoreCase)) l.Add(r);
             return l;
+        }
+
+        /// <summary>The benchmark run of the same game recorded just before <paramref name="r"/>, or null.</summary>
+        public static SessionRecord PreviousBenchmark(IEnumerable<SessionRecord> all, SessionRecord r)
+        {
+            SessionRecord best = null;
+            if (r == null) return null;
+            foreach (var x in SameGame(all, r.Game))
+                if (x.Benchmark && x.Id != r.Id && x.StartedUtc < r.StartedUtc && (best == null || x.StartedUtc > best.StartedUtc)) best = x;
+            return best;
         }
 
         public static List<SessionDelta> Compare(SessionRecord a, SessionRecord b)
@@ -245,6 +256,41 @@ namespace Fizz
         int nCpuL, nGpuL, nPower;
 
         public SessionRecorder(SessionStore store) { this.store = store; }
+
+        // ---------- benchmark runs (hotkey): no warm-up, start and stop by hand ----------
+
+        public const int MinRunS = 5, MinRunFrames = 30, MaxRunS = 30 * 60;
+
+        public void StartRun(DateTime utcNow, string exe)
+        {
+            if (string.IsNullOrEmpty(exe)) return;
+            BeginCandidate(exe, utcNow);
+            lock (gate) { rec.Benchmark = true; rec.Id += "-bench"; recording = true; }
+            lastFlushUtc = utcNow;
+            Log.Info("Benchmark started: " + exe);
+        }
+
+        /// <summary>Call about once a second while a run is recording.</summary>
+        public void TickRun(DateTime utcNow)
+        {
+            if (!Recording) return;
+            EmitPoints(utcNow);
+            if ((utcNow - lastFlushUtc).TotalSeconds >= FlushEveryS) { lastFlushUtc = utcNow; Flush(false); }
+        }
+
+        /// <summary>Ends the run and saves it. Null when there was none, or it was too short to mean anything.</summary>
+        public SessionRecord StopRun(DateTime utcNow)
+        {
+            if (!Recording) return null;
+            EmitPoints(utcNow);
+            SessionRecord copy = null;
+            lock (gate) if (rec.DurationS >= MinRunS && hist.Count >= MinRunFrames) copy = SnapshotLocked(true);
+            Drop();
+            if (copy == null || !store.Save(copy)) return null;
+            store.Prune();
+            Log.Info("Benchmark saved: " + copy.Game + ", " + copy.DurationS + " s");
+            return copy;
+        }
 
         public bool Recording { get { lock (gate) return recording; } }
         public string CurrentGame { get { lock (gate) return recording && rec != null ? rec.Game : null; } }
@@ -418,7 +464,7 @@ namespace Fizz
             rec.Finished = finished;
             return new SessionRecord
             {
-                Version = rec.Version, Id = rec.Id, Game = rec.Game, StartedUtc = rec.StartedUtc, DurationS = rec.DurationS, Finished = finished,
+                Version = rec.Version, Id = rec.Id, Game = rec.Game, Benchmark = rec.Benchmark, StartedUtc = rec.StartedUtc, DurationS = rec.DurationS, Finished = finished,
                 Summary = s, Points = new List<SessionPoint>(rec.Points), WorstStutterSeconds = worst
             };
         }

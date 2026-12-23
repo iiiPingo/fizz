@@ -260,8 +260,8 @@ namespace Fizz
         CheckBox gameHide;
         Button removeGameBtn;
         // advanced
-        HotkeyBox hkToggle, hkLayout, hkPreset;
-        readonly Label[] hkWarn = new Label[3];
+        HotkeyBox hkToggle, hkLayout, hkPreset, hkBench;
+        readonly Label[] hkWarn = new Label[4];
         CheckBox startWin, summaryCheck, csvCheck, gameSummary;
         SwatchRow appAccentRow;
         CheckBox smoothUi, trackingCheck, autoUpdate;
@@ -1451,13 +1451,16 @@ namespace Fizz
 
         // ================= Sessions =================
 
+        /// <summary>Selects one saved run on the Sessions page and opens its comparison.</summary>
+        public void ShowRun(string id) { if (sessions != null) sessions.ShowRun(id); }
+
         void BuildSessionsPage()
         {
             var p = Page("Sessions");
             int cw = CardW(p);
             var track = Card(p, PagePad, 0, cw, 1, null, null);
             int b;
-            trackingCheck = ToggleRow(track, track.ContentTop - S96(12), "Track game sessions", "Starts after a game has been in front for a minute. Keeps the last 25.", (s, e) =>
+            trackingCheck = ToggleRow(track, track.ContentTop - S96(12), "Track game sessions", "Starts after a game has been in front for a minute. Keeps the last 25, plus 25 benchmark runs.", (s, e) =>
             {
                 S.SessionTracking = trackingCheck.Checked;
                 if (sessions != null) sessions.TrackingEnabled = S.SessionTracking;
@@ -1731,14 +1734,15 @@ namespace Fizz
             }));
         }
 
-        static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset" };
+        static readonly string[] HotkeyActions = { "Show / hide", "Switch layout", "Next preset", "Benchmark" };
         static readonly string[] HotkeyDescriptions =
         {
             "Hides or shows the overlay right away.",
             "Flips the overlay between one row and stacked.",
-            "Moves to your next stats preset."
+            "Moves to your next stats preset.",
+            "Starts and stops recording a benchmark run."
         };
-        internal static readonly string[] HotkeyDefaults = { "Ctrl+Alt+F", "Ctrl+Alt+L", "Ctrl+Alt+P" };
+        internal static readonly string[] HotkeyDefaults = { "Ctrl+Alt+F", "Ctrl+Alt+L", "Ctrl+Alt+P", "Ctrl+Alt+B" };
 
         // ================= Shortcuts =================
 
@@ -1750,8 +1754,8 @@ namespace Fizz
             int rowH = S96(76), cw = CardW(p);
             var card = Card(p, x, y, cw, 0, "Global shortcuts", "They work anywhere, even in a game. Click a box, then press the keys.");
             int top = card.ContentTop - S96(4);
-            var boxes = new HotkeyBox[3];
-            for (int i = 0; i < 3; i++)
+            var boxes = new HotkeyBox[4];
+            for (int i = 0; i < 4; i++)
             {
                 int ry = top + i * rowH, slot = i;
                 if (i > 0) card.Dividers.Add(ry);
@@ -1771,8 +1775,8 @@ namespace Fizz
                 warn.SetBounds(card.Pad, ry + S96(54), cw - 2 * card.Pad, Font.Height + S96(2));
                 warn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             }
-            hkToggle = boxes[0]; hkLayout = boxes[1]; hkPreset = boxes[2];
-            y = top + 3 * rowH;
+            hkToggle = boxes[0]; hkLayout = boxes[1]; hkPreset = boxes[2]; hkBench = boxes[3];
+            y = top + 4 * rowH;
             card.Dividers.Add(y);
             y += S96(6);
             var reset = FitBtn(card, "Reset all shortcuts", card.Pad, CtlTop(y), S96(150));
@@ -1818,11 +1822,11 @@ namespace Fizz
 
         void ResetShortcuts()
         {
-            S.HotkeyToggle = HotkeyDefaults[0]; S.HotkeyLayout = HotkeyDefaults[1]; S.HotkeyPreset = HotkeyDefaults[2];
+            S.HotkeyToggle = HotkeyDefaults[0]; S.HotkeyLayout = HotkeyDefaults[1]; S.HotkeyPreset = HotkeyDefaults[2]; S.HotkeyBenchmark = HotkeyDefaults[3];
             app.HotkeysChanged();
             Changed();
             loading = true;
-            try { hkToggle.Value = HotkeyValue(S.HotkeyToggle); hkLayout.Value = HotkeyValue(S.HotkeyLayout); hkPreset.Value = HotkeyValue(S.HotkeyPreset); }
+            try { hkToggle.Value = HotkeyValue(S.HotkeyToggle); hkLayout.Value = HotkeyValue(S.HotkeyLayout); hkPreset.Value = HotkeyValue(S.HotkeyPreset); hkBench.Value = HotkeyValue(S.HotkeyBenchmark); }
             finally { loading = false; }
             RefreshHotkeyWarnings();
             ShowNote(app.HotkeyProblem ?? "Shortcuts are back to " + string.Join(", ", HotkeyDefaults) + ".");
@@ -1831,8 +1835,8 @@ namespace Fizz
         /// <summary>Each row's warning: Windows (or another app) owns that shortcut, or the row has none.</summary>
         void RefreshHotkeyWarnings()
         {
-            var boxes = new[] { hkToggle, hkLayout, hkPreset };
-            for (int i = 0; i < 3; i++)
+            var boxes = new[] { hkToggle, hkLayout, hkPreset, hkBench };
+            for (int i = 0; i < 4; i++)
             {
                 if (hkWarn[i] == null) continue;
                 string problem = app.HotkeySlotProblems[i];
@@ -1848,7 +1852,7 @@ namespace Fizz
             return HotkeySpec.TryParse(spec, out k) ? k : Keys.None;
         }
 
-        /// <summary>Click-to-record shortcut box for hotkey slot <paramref name="slot"/> (0 toggle, 1 layout, 2 preset).</summary>
+        /// <summary>Click-to-record shortcut box for hotkey slot <paramref name="slot"/> (0 toggle, 1 layout, 2 preset, 3 benchmark).</summary>
         HotkeyBox Hk(Control parent, int x, int y, int slot)
         {
             var h = new HotkeyBox { Bounds = new Rectangle(x, y - S96(2), S96(190), S96(30)), Font = Font };
@@ -1860,8 +1864,8 @@ namespace Fizz
         /// <summary>A new shortcut was recorded: refuse duplicates (naming the other action), else save and re-register live.</summary>
         void HotkeyPicked(int slot, HotkeyBox box)
         {
-            var boxes = new[] { hkToggle, hkLayout, hkPreset };
-            var specs = new[] { S.HotkeyToggle, S.HotkeyLayout, S.HotkeyPreset };
+            var boxes = new[] { hkToggle, hkLayout, hkPreset, hkBench };
+            var specs = new[] { S.HotkeyToggle, S.HotkeyLayout, S.HotkeyPreset, S.HotkeyBenchmark };
             var values = new List<Keys>();
             foreach (var b in boxes) values.Add(b.Value);
             int other = HotkeySpec.FindConflict(values, slot);
@@ -1875,7 +1879,7 @@ namespace Fizz
                 return;
             }
             string spec = HotkeySpec.Format(box.Value);
-            if (slot == 0) S.HotkeyToggle = spec; else if (slot == 1) S.HotkeyLayout = spec; else S.HotkeyPreset = spec;
+            if (slot == 0) S.HotkeyToggle = spec; else if (slot == 1) S.HotkeyLayout = spec; else if (slot == 2) S.HotkeyPreset = spec; else S.HotkeyBenchmark = spec;
             app.HotkeysChanged();
             Changed();
             RefreshHotkeyWarnings();
@@ -1900,7 +1904,7 @@ namespace Fizz
                 rateBox.SelectedIndex = S.SampleMs <= 250 ? 0 : S.SampleMs <= 333 ? 1 : S.SampleMs <= 500 ? 2 : 3;
                 screenBox.SelectedIndex = S.MainScreenOnly ? 1 : 0;
                 windowedBox.SelectedIndex = S.PinInWindow ? 0 : 1;
-                hkToggle.Value = HotkeyValue(S.HotkeyToggle); hkLayout.Value = HotkeyValue(S.HotkeyLayout); hkPreset.Value = HotkeyValue(S.HotkeyPreset);
+                hkToggle.Value = HotkeyValue(S.HotkeyToggle); hkLayout.Value = HotkeyValue(S.HotkeyLayout); hkPreset.Value = HotkeyValue(S.HotkeyPreset); hkBench.Value = HotkeyValue(S.HotkeyBenchmark);
                 startWin.Checked = S.StartWithWindows;
                 summaryCheck.Checked = S.SessionSummary;
                 csvCheck.Checked = S.CsvLog;
@@ -1999,7 +2003,7 @@ namespace Fizz
     /// <summary>The About card: accent-coloured Fizz logo, name, version and tagline. Sizes its height to its text.</summary>
     internal sealed class LogoCard : Control
     {
-        internal const string Name_ = "Fizz 2.1.1";
+        internal const string Name_ = "Fizz 2.2.0";
         internal const string Tagline = "A minimal in-game overlay. No hooks, nothing injected.";
         readonly float k;
         Bitmap logo;

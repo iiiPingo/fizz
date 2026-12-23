@@ -59,6 +59,7 @@ namespace Fizz
         [DataMember(Order = 7)] public SessionSummaryStats Summary = new SessionSummaryStats();
         [DataMember(Order = 8)] public List<SessionPoint> Points = new List<SessionPoint>();
         [DataMember(Order = 9)] public List<int> WorstStutterSeconds = new List<int>(); // up to 10, worst first (T values)
+        [DataMember(Order = 10)] public bool Benchmark;        // recorded with the benchmark hotkey, start to stop
 
         /// <summary>Game name without ".exe", for display.</summary>
         public string GameLabel
