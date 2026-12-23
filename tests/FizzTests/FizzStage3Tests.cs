@@ -128,7 +128,7 @@ namespace Fizz.Tests
 
         static void NewMetric()
         {
-            Ok(Stats.Get(Stat.Low01).Key == "low01" && (int)Stat.Low01 == Stats.All.Length - 1, "0.1% low appended (1.3.0 indexes unchanged)");
+            Ok(Stats.Get(Stat.Low01).Key == "low01" && (int)Stat.Low01 == 19, "0.1% low appended (1.3.0 indexes unchanged)");
             Ok(Stats.DisplayRank(Stat.Low01) == Stats.DisplayRank(Stat.Low1) + 1, "listed right under 1% low");
             var s = new Snapshot { Low01 = 61.6f };
             Ok(Stats.Format(Stat.Low01, s, true) == "62 fps" && Stats.Format(Stat.Low01, new Snapshot(), true) == "--", "formats like the other lows");

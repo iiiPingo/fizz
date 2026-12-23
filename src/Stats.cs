@@ -8,7 +8,8 @@ namespace Fizz
     {
         Fps, Low1, FrameTime, GpuTemp, GpuLoad, GpuClock, GpuPower, Vram,
         CpuTemp, CpuLoad, CoreMax, CpuClock, CpuPower, Ram, Disk, Net, Clock, Game, PresentMode,
-        Low01 // 2.0: appended so saved settings and indexes from 1.3.0 keep working
+        Low01, // 2.0: appended so saved settings and indexes from 1.3.0 keep working
+        Latency, ClickLatency
     }
 
     /// <summary>Present modes as reported by PresentMon's PresentMode column.</summary>
@@ -32,6 +33,7 @@ namespace Fizz
     {
         public float Fps = float.NaN, Low1 = float.NaN, Low01 = float.NaN, FrameTime = float.NaN;
         public byte PresentMode;
+        public float Latency = float.NaN, ClickLatency = float.NaN;
         public float GpuTemp = float.NaN, GpuLoad = float.NaN, GpuClock = float.NaN, GpuPower = float.NaN;
         public float VramUsedMb = float.NaN, VramTotalMb = float.NaN;
         public float CpuTemp = float.NaN, CpuLoad = float.NaN, CoreMax = float.NaN, CpuClockMhz = float.NaN, CpuPower = float.NaN;
@@ -42,6 +44,7 @@ namespace Fizz
         public void CopyFrom(Snapshot o)
         {
             Fps = o.Fps; Low1 = o.Low1; Low01 = o.Low01; FrameTime = o.FrameTime; PresentMode = o.PresentMode;
+            Latency = o.Latency; ClickLatency = o.ClickLatency;
             GpuTemp = o.GpuTemp; GpuLoad = o.GpuLoad; GpuClock = o.GpuClock; GpuPower = o.GpuPower;
             VramUsedMb = o.VramUsedMb; VramTotalMb = o.VramTotalMb;
             CpuTemp = o.CpuTemp; CpuLoad = o.CpuLoad; CoreMax = o.CoreMax; CpuClockMhz = o.CpuClockMhz; CpuPower = o.CpuPower;
@@ -85,6 +88,8 @@ namespace Fizz
             D(Stat.Game, "game", "Game name", "", "", false, false, false, false, true, 0, 0, ""),
             D(Stat.PresentMode, "presentmode", "Present mode (latency check)", "MODE", "Composed", false, false, false, true, true, 0, 0, ""),
             D(Stat.Low01, "low01", "0.1% low FPS", "0.1% LOW", "000", true, true, false, true, false, 45, 20, "FPS below"),
+            D(Stat.Latency, "latency", "Frame-to-screen latency", "LAT", "000 ms", true, false, false, false, true, 40, 70, "ms at or above"),
+            D(Stat.ClickLatency, "clicklatency", "Click-to-screen latency", "CLICK", "000 ms", true, false, false, false, true, 50, 100, "ms at or above"),
         };
 
         /// <summary>The order metrics are listed in for new presets and "Reset order" (0.1% low sits under 1% low).</summary>
@@ -95,9 +100,10 @@ namespace Fizz
             var l = new System.Collections.Generic.List<Stat>();
             foreach (var d in All)
             {
-                if (d.Id == Stat.Low01) continue;
+                if (d.Id == Stat.Low01 || d.Id == Stat.Latency || d.Id == Stat.ClickLatency) continue;
                 l.Add(d.Id);
                 if (d.Id == Stat.Low1) l.Add(Stat.Low01);
+                if (d.Id == Stat.FrameTime) { l.Add(Stat.Latency); l.Add(Stat.ClickLatency); }
             }
             return l.ToArray();
         }
@@ -157,6 +163,8 @@ namespace Fizz
                 case Stat.Clock: { var n = DateTime.Now; return n.Hour * 60 + n.Minute; }
                 case Stat.Game: return s.Game == null ? 0 : s.Game.GetHashCode();
                 case Stat.PresentMode: return s.PresentMode;
+                case Stat.Latency: return Q(s.Latency, 1) * 2 + u;
+                case Stat.ClickLatency: return Q(s.ClickLatency, 1) * 2 + u;
             }
             return 0;
         }
@@ -190,6 +198,8 @@ namespace Fizz
                         return Int(v) + (unit ? " fps" : "");
                     }
                 case Stat.FrameTime: return float.IsNaN(s.FrameTime) ? Dash : Tenths(Q(s.FrameTime, 10)) + (unit ? " ms" : "");
+                case Stat.Latency: return float.IsNaN(s.Latency) ? Dash : Int(s.Latency) + (unit ? " ms" : "");
+                case Stat.ClickLatency: return float.IsNaN(s.ClickLatency) ? Dash : Int(s.ClickLatency) + (unit ? " ms" : "");
                 case Stat.GpuTemp: return Temp(s.GpuTemp, unit);
                 case Stat.CpuTemp: return Temp(s.CpuTemp, unit);
                 case Stat.GpuLoad: return Pct(s.GpuLoad, unit);
@@ -268,6 +278,8 @@ namespace Fizz
                 case Stat.Low1: return s.Low1;
                 case Stat.Low01: return s.Low01;
                 case Stat.FrameTime: return s.FrameTime;
+                case Stat.Latency: return s.Latency;
+                case Stat.ClickLatency: return s.ClickLatency;
                 case Stat.GpuTemp: return s.GpuTemp;
                 case Stat.GpuLoad: return s.GpuLoad;
                 case Stat.CpuTemp: return s.CpuTemp;

@@ -38,6 +38,7 @@ namespace Fizz.Tests
             var l = new List<KeyValuePair<string, Action>>();
             Action<string, Action> add = (n, a) => l.Add(new KeyValuePair<string, Action>(n, a));
             add("FizzTests.Parser", Parser);
+            add("FizzTests.Latency", Latency);
             add("FizzTests.Splitter", Splitter);
             add("FizzTests.Frames", Frames);
             add("FizzTests.Session", Session);
@@ -131,6 +132,49 @@ namespace Fizz.Tests
             var v1 = new PmCsvParser();
             ParseOne(v1, "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,WasBatched,DwmNotified,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,msUntilRenderComplete,msUntilDisplayed", out r);
             Ok(v1.HasHeader && ParseOne(v1, "a.exe,3,0x1,DXGI,1,0,0,Composed: Flip,0,0,0,1.0,0.1,8.3333,4,9", out r) && Math.Abs(r.FrameMs - 8.3333f) < 0.001f, "PresentMon 1.x header also works");
+        }
+
+        static void Latency()
+        {
+            var p = new PmCsvParser();
+            PmRow r;
+            ParseOne(p, Header, out r);
+            ParseOne(p, Row("a.exe", 1, 2, "Composed: Flip", "8"), out r);
+            Near(r.LatencyMs, 12.0f, 0.001f, "latency = CPU busy + until displayed");
+            Ok(r.ClickMs == 0, "no click column: no click");
+            ParseOne(p, Row("a.exe", 1, 2, "Composed: Flip", "8").Replace("8.0000,12.3456", "NA,12.3456"), out r);
+            Ok(r.LatencyMs == 0, "dropped frame has no latency");
+
+            var c = new PmCsvParser();
+            ParseOne(c, Header + ",MsAllInputToPhotonLatency,MsClickToPhotonLatency", out r);
+            Ok(ParseOne(c, Row("a.exe", 1, 2, "Composed: Flip", "8") + ",40.0,31.5", out r) && r.ClickMs == 31.5f, "click latency column");
+            Ok(ParseOne(c, Row("a.exe", 1, 2, "Composed: Flip", "8") + ",NA,NA", out r) && r.ClickMs == 0, "NA click");
+            Ok(ParseOne(c, Row("my,game.exe", 1, 2, "Composed: Flip", "8") + ",40.0,31.5", out r) && r.ClickMs == 31.5f, "click with a comma in the exe name");
+
+            var v2 = new PmCsvParser();
+            ParseOne(v2, "Application,ProcessID,SwapChainAddress,PresentMode,FrameTime,CPUBusy,DisplayLatency,ClickToPhotonLatency", out r);
+            Ok(ParseOne(v2, "x.exe,4,0x1,Composed: Flip,8,3,18,27", out r) && r.LatencyMs == 18 && r.ClickMs == 27, "2.x column names");
+
+            var fs = new FrameStats();
+            fs.SetTarget(5);
+            long t = fs.Freq * 100;
+            Ok(float.IsNaN(fs.Compute(t).Latency) && float.IsNaN(fs.Compute(t).ClickLatency), "nothing yet: no latency");
+            for (int i = 0; i < 100; i++) fs.Add(new PmRow { Pid = 5, Swap = 1, FrameMs = 8, LatencyMs = i % 2 == 0 ? 20 : 30, ClickMs = i == 10 ? 40 : i == 20 ? 50 : 0 }, t += fs.Freq / 200);
+            var res = fs.Compute(t);
+            Near(res.Latency, 25, 0.01f, "latency averaged over 1 s");
+            Near(res.ClickLatency, 45, 0.01f, "clicks averaged");
+            Near(fs.Compute(t + fs.Freq * 5).ClickLatency, 45, 0.01f, "clicks stay up between shots");
+            Ok(float.IsNaN(fs.Compute(t + fs.Freq * 31).ClickLatency), "old clicks expire");
+            fs.SetTarget(6);
+            Ok(float.IsNaN(fs.Compute(t).ClickLatency), "new game starts clean");
+
+            var s = new Snapshot { Latency = 21.4f, ClickLatency = 33.6f };
+            Ok(Stats.Format(Stat.Latency, s, true) == "21 ms" && Stats.Format(Stat.ClickLatency, s, false) == "34", "latency text");
+            var set = FizzSettings.CreateDefault();
+            Ok(!set.AnyPresetShows(Stat.ClickLatency) && !set.AnyPresetShows(Stat.Latency), "latency starts off");
+            Ok(PresentMonService.Arguments(false).Contains("--no_track_input") && !PresentMonService.Arguments(true).Contains("--no_track_input"), "clicks tracked only when asked");
+            set.Presets[2].Items.Find(i => i.Id == "clicklatency").On = true;
+            Ok(set.AnyPresetShows(Stat.ClickLatency), "any preset turns click tracking on");
         }
 
         static void Splitter()

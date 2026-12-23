@@ -77,11 +77,12 @@ namespace Fizz
         public static bool IsCompact(GameRule r) { return r != null && Normalize(r.Layout) == Compact; }
         public static bool IsFull(GameRule r) { return r != null && Normalize(r.Layout) == Full; }
 
-        /// <summary>Compact keeps only frame stats (FPS, lows, frametime). Everything else shows as the preset says.</summary>
+        /// <summary>Compact keeps only frame stats (FPS, lows, frametime, latency). Everything else shows as the preset says.</summary>
         public static bool Shows(Stat id, string layout)
         {
             if (Normalize(layout) != Compact) return true;
-            return id == Stat.Fps || id == Stat.Low1 || id == Stat.Low01 || id == Stat.FrameTime;
+            return id == Stat.Fps || id == Stat.Low1 || id == Stat.Low01 || id == Stat.FrameTime ||
+                   id == Stat.Latency || id == Stat.ClickLatency;
         }
 
         /// <summary>Compact is always one row, Full always stacked, otherwise the preset decides.</summary>
@@ -318,6 +319,16 @@ namespace Fizz
         {
             var d = Stats.Get(id);
             return new StatItem { Id = d.Key, On = on, Label = true, Unit = d.DefaultUnit };
+        }
+
+        /// <summary>True when any preset has this metric switched on.</summary>
+        public bool AnyPresetShows(Stat id)
+        {
+            string key = Stats.Get(id).Key;
+            foreach (var p in Presets)
+                foreach (var i in p.Items)
+                    if (i.On && string.Equals(i.Id, key, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         /// <summary>Makes any loaded settings safe to use: fills gaps, drops junk, clamps ranges.</summary>

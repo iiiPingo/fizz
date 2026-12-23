@@ -628,6 +628,7 @@ namespace Fizz
             if (samplerActive && !wasActive) { Interlocked.Exchange(ref lastSampleTicks, now); samplerWake.Set(); }
             pmWanted = now - lastCandidateTicks < Freq * 60 || sessionActive || Settings.AlwaysShow || preview;
             gameInFrontFlag = gameShown || fullCandidate;
+            PresentMon.TrackInput = Settings.AnyPresetShows(Stat.ClickLatency);
             Need need = show ? NeedsFor(preset) : Need.None;
             if (sessionActive) need |= Need.Cpu | Need.Gpu;
             if (sessionActive && Settings.SessionTracking) need |= Need.Ram;
@@ -894,6 +895,7 @@ namespace Fizz
             return new Snapshot
             {
                 Fps = 144, Low1 = 118, Low01 = 97, FrameTime = 6.9f, PresentMode = PresentModes.IndependentFlip,
+                Latency = 21, ClickLatency = 34,
                 GpuTemp = 64, GpuLoad = 87, GpuClock = 2610, GpuPower = 212, VramUsedMb = 6.2f * 1024, VramTotalMb = 12 * 1024,
                 CpuTemp = 71, CpuLoad = 38, CoreMax = 74, CpuClockMhz = 5100, CpuPower = 88, RamUsedMb = 14.3f * 1024, RamTotalMb = 32 * 1024,
                 Disk = 3, NetDownBps = 220 * 1024, NetUpBps = 40 * 1024, Game = "Preview"
@@ -1052,6 +1054,7 @@ namespace Fizz
                         if ((need & (Need.Cpu | Need.Gpu)) != 0) shared.Publish(work.CpuTemp, work.GpuTemp, work.CpuLoad, work.GpuLoad);
                         var fr = Frames.Compute(Stopwatch.GetTimestamp());
                         work.Fps = fr.Fps; work.Low1 = fr.Low1; work.Low01 = fr.Low01; work.FrameTime = fr.FrameTime; work.PresentMode = fr.Mode;
+                        work.Latency = fr.Latency; work.ClickLatency = fr.ClickLatency;
                         if (sessionActiveFlag) Frames.AddSessionTemps(work.GpuTemp, work.CpuTemp);
                         lock (snapGate) sampled.CopyFrom(work);
                         if (recorder.Enabled) recorder.AddSample(work);

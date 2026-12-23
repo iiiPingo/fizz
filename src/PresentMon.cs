@@ -29,6 +29,17 @@ namespace Fizz
         public string Problem { get; private set; }   // null when fine
         public bool Unavailable { get; private set; }  // won't retry (missing exe / no permission)
 
+        /// <summary>Watch mouse clicks for click-to-screen latency. Off unless a preset shows it; a change restarts PresentMon.</summary>
+        public bool TrackInput { get { return trackInput; } set { trackInput = value; } }
+        volatile bool trackInput;
+        bool startedWithInput;
+
+        public static string Arguments(bool trackInput)
+        {
+            return "--output_stdout --no_console_stats --session_name " + SessionName +
+                   " --stop_existing_session --exclude dwm.exe --no_track_gpu" + (trackInput ? "" : " --no_track_input");
+        }
+
         public PresentMonService(FrameStats stats) { this.stats = stats; }
 
         public static string ExePath
@@ -82,6 +93,14 @@ namespace Fizz
                     return;
                 }
 
+                if (alive && startedWithInput != trackInput)
+                {
+                    StopLocked("click tracking changed");
+                    nextStartUtc = DateTime.UtcNow;
+                    StartLocked();
+                    return;
+                }
+
                 if (alive)
                 {
                     if ((DateTime.UtcNow - startedUtc).TotalSeconds > 120) failures = 0;
@@ -118,9 +137,9 @@ namespace Fizz
             try
             {
                 accessDenied = false;
-                var psi = new ProcessStartInfo(exe,
-                    "--output_stdout --no_console_stats --session_name " + SessionName +
-                    " --stop_existing_session --exclude dwm.exe --no_track_input --no_track_gpu")
+                startedWithInput = trackInput;
+                Header = null;
+                var psi = new ProcessStartInfo(exe, Arguments(startedWithInput))
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
