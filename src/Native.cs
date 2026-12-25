@@ -121,6 +121,13 @@ namespace Fizz
         [DllImport("user32.dll")] public static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, int msg, int action, IntPtr p);
         public const int MSGFLT_ALLOW = 1;
 
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+        public static bool SessionEnding { get { return GetSystemMetrics(0x2000 /* SM_SHUTTINGDOWN */) != 0; } }
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+        /// <summary>Leaves immediately with this exit code: no finalizers that could hang.</summary>
+        public static void ExitNow(uint code) { TerminateProcess(GetCurrentProcess(), code); }
+
         [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
         [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
         public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_SHIFT = 4, MOD_WIN = 8, MOD_NOREPEAT = 0x4000;

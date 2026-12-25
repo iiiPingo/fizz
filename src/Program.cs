@@ -11,9 +11,9 @@ using System.Threading;
 [assembly: System.Reflection.AssemblyProduct("Fizz")]
 [assembly: System.Reflection.AssemblyDescription("Fizz - in-game performance overlay")]
 [assembly: System.Reflection.AssemblyCompany("iiiPingo")]
-[assembly: System.Reflection.AssemblyVersion("2.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.2.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("2.2.0")]
+[assembly: System.Reflection.AssemblyVersion("2.2.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.2.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("2.2.1")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace Fizz
@@ -157,6 +157,7 @@ namespace Fizz
 
                     int code = WaitForChild(child, hb);
                     if (code == 0) return 0;              // user chose Exit
+                    if (Native.SessionEnding) return 0;   // Windows is closing everything: don't start it again
                     if (code == Program.ExitRestart) { Thread.Sleep(300); continue; }
 
                     DateTime now = DateTime.UtcNow;

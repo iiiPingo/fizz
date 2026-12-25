@@ -2,6 +2,12 @@ FIZZ
 A minimal in-game performance overlay for Windows.
 https://github.com/iiiPingo/Fizz
 
+NEW IN 2.2.1
+------------
+  - Fizz no longer holds up restarting or shutting down Windows, also when it runs as admin.
+  - Removed the part that waited for Minibar's "Apply theme to all apps". Your theme and
+    accent stay as they are.
+
 NEW IN 2.2.0
 ------------
   - Benchmark runs: press Ctrl+Alt+B in a game to start recording and again to stop. The

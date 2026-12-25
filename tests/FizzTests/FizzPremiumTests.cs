@@ -9,8 +9,8 @@ using System.Windows.Forms;
 namespace Fizz.Tests
 {
     /// <summary>
-    /// The premium look (gradient page, glass surfaces, drawn icons), the keyboard-only focus rings and Minibar's
-    /// "apply theme to all". Draws into bitmaps and reads temp files only. Run: --filter FizzPremiumTests
+    /// The premium look (gradient page, glass surfaces, drawn icons), the keyboard-only focus rings and the
+    /// session-end exit. Draws into bitmaps and reads temp files only. Run: --filter FizzPremiumTests
     /// </summary>
     static class FizzPremiumTests
     {
@@ -27,7 +27,7 @@ namespace Fizz.Tests
                 Canvas();
                 Icons_();
                 Rings();
-                ThemeSync();
+                SessionEnd();
                 SourceRules();
             }
             finally { Theme.SetMode(mode); Theme.SetAccent(accent); Theme.ClearCanvases(); FocusRing.SetForTest(false); }
@@ -134,34 +134,21 @@ namespace Fizz.Tests
             using (var c = new Control()) Ok(!FocusRing.Show(c), "an unfocused control shows no ring");
         }
 
-        static void ThemeSync()
-        {
-            var now = FizzSettings.CreateDefault();
-            now.UiTheme = "OLED"; now.AppAccent = "#FF5C9E";
-            var file = FizzSettings.CreateDefault();
-            ThemeMode mode; Color acc;
-            file.UiTheme = "OLED"; file.AppAccent = "#FF5C9E";
-            Ok(!ThemeListener.Outside(now, file, out mode, out acc), "same theme and accent: nothing to do");
-            file.UiTheme = "Light";
-            Ok(ThemeListener.Outside(now, file, out mode, out acc) && mode == ThemeMode.Light, "a new theme from Minibar is taken");
-            file.UiTheme = "OLED"; file.AppAccent = "#22AAFF";
-            Ok(ThemeListener.Outside(now, file, out mode, out acc) && acc.ToArgb() == Color.FromArgb(0x22, 0xAA, 0xFF).ToArgb(), "a new accent from Minibar is taken");
-            file.AppAccent = "";
-            Ok(!ThemeListener.Outside(now, file, out mode, out acc) && acc.ToArgb() == Theme.DefaultAccent.ToArgb(), "an empty accent means Fizz pink");
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
 
-            // the real file round trip: Minibar's keys in settings.json are read back
-            string dir = Path.Combine(Path.GetTempPath(), "fizz-premium-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(dir);
-            try
+        static void SessionEnd()
+        {
+            using (var w = new SessionEndWindow())
             {
-                var s = FizzSettings.CreateDefault(); s.UiTheme = "Dark"; s.AppAccent = "#7C5CFF";
-                string path = Path.Combine(dir, "settings.json");
-                File.WriteAllText(path, s.ToJson());
-                var back = FizzSettings.Load(path);
-                Ok(ThemeListener.Outside(now, back, out mode, out acc) && mode == ThemeMode.Dark && acc.ToArgb() == Color.FromArgb(0x7C, 0x5C, 0xFF).ToArgb(), "theme and accent read back from settings.json");
+                int ends = 0;
+                w.Ending += () => ends++;
+                Ok(SendMessage(w.Handle, 0x0011, IntPtr.Zero, IntPtr.Zero) == (IntPtr)1 && ends == 0, "Windows may end the session: Fizz agrees at once");
+                SendMessage(w.Handle, 0x0016, IntPtr.Zero, IntPtr.Zero);
+                Ok(ends == 0, "shutdown called off: Fizz stays");
+                SendMessage(w.Handle, 0x0016, (IntPtr)1, IntPtr.Zero);
+                Ok(ends == 1, "session ending: Fizz is told to leave");
             }
-            finally { try { Directory.Delete(dir, true); } catch { } }
-            Ok(ThemeListener.MessageName == "Minibar.Theme.v1", "listens for Minibar.Theme.v1");
+            Ok(!Native.SessionEnding, "the watchdog only holds back while Windows is really shutting down");
         }
 
         static void SourceRules()

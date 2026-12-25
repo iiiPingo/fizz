@@ -78,7 +78,7 @@ namespace Fizz
 
         readonly OverlayWindow overlay = new OverlayWindow();
         readonly HubWindow hub = new HubWindow();
-        ThemeListener themeListener;
+        SessionEndWindow sessionEnd;
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer uiTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -185,8 +185,8 @@ namespace Fizz
                 t.Start();
             };
             RegisterHotkeys();
-            try { themeListener = new ThemeListener(); themeListener.ThemeBroadcast += TakeOutsideTheme; }
-            catch (Exception ex) { Log.Error("ThemeListener", ex); }
+            try { sessionEnd = new SessionEndWindow(); sessionEnd.Ending += EndWithWindows; }
+            catch (Exception ex) { Log.Error("SessionEnd", ex); }
 
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -489,28 +489,6 @@ namespace Fizz
             Settings.UiTheme = Theme.ModeName(m);
             SaveSoon();
             RebuildSettings(page, where);
-        }
-
-        /// <summary>
-        /// Minibar applied a theme to all apps: take only the theme and accent from settings.json (other settings in memory
-        /// may be newer), keep them in memory so the next save doesn't write the old theme back, and retheme live.
-        /// </summary>
-        void TakeOutsideTheme()
-        {
-            if (!System.IO.File.Exists(FizzSettings.FilePath)) return;
-            var file = FizzSettings.Load(FizzSettings.FilePath);
-            if (file.SaveBlocked) return; // couldn't read it
-            ThemeMode mode; Color accent;
-            if (!ThemeListener.Outside(Settings, file, out mode, out accent)) return;
-            Theme.SetMode(mode);
-            Settings.UiTheme = Theme.ModeName(mode);
-            Theme.SetAccent(accent);
-            Settings.AppAccent = Theme.Hex(Theme.Accent);
-            var oldTray = tray.Icon;
-            tray.Icon = Theme.LoadTrayIcon(SystemInformation.SmallIconSize.Width);
-            if (oldTray != null) oldTray.Dispose();
-            Theme.ClearCanvases();
-            RebuildSettings(null, Point.Empty);
         }
 
         /// <summary>A new app accent (preset or custom): applied live, like the theme.</summary>
@@ -1484,6 +1462,27 @@ namespace Fizz
             ExitThread();
         }
 
+        /// <summary>
+        /// Windows is shutting down or signing out: save, stop PresentMon, and be gone. No slow sensor or driver
+        /// teardown, and never longer than 3 s even if something hangs. Exit code 0, so the watchdog stops too.
+        /// </summary>
+        void EndWithWindows()
+        {
+            new Thread(() => { Thread.Sleep(3000); Native.ExitNow(0); }) { IsBackground = true, Name = "Fizz.EndGuard" }.Start();
+            Safe("end.save", () =>
+            {
+                stopping = true;
+                samplerWake.Set();
+                recorder.Shutdown(DateTime.UtcNow);
+                bench.StopRun(DateTime.UtcNow);
+                Settings.Save();
+            });
+            Safe("end.tray", () => tray.Visible = false);
+            Safe("end.presentmon", () => PresentMon.Dispose());
+            Log.Info("Fizz exited (Windows session ending)");
+            Native.ExitNow(0);
+        }
+
         protected override void ExitThreadCore()
         {
             try
@@ -1508,7 +1507,7 @@ namespace Fizz
                 Sensors.Dispose();
                 shared.Dispose();
                 hub.Dispose();
-                if (themeListener != null) themeListener.Dispose();
+                if (sessionEnd != null) sessionEnd.Dispose();
                 tray.Dispose();
                 overlay.Dispose();
                 if (placer != null && !placer.IsDisposed) placer.Close();
